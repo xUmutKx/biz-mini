@@ -746,8 +746,9 @@ public class MainActivity extends Activity {
         clearList();
         String n = sp.getString("n", "");
         if (n.length() > 0) {
-            TextView h = tv(n.toLowerCase(new Locale("tr")), 13, DIM, false);
-            h.setPadding(dp(6), 0, 0, dp(4));
+            TextView h = tv(n.toUpperCase(new Locale("tr")), 17, FG, true);
+            h.setLetterSpacing(0.02f);
+            h.setPadding(dp(6), dp(2), 0, dp(10));
             list.addView(h);
         }
         final LinearLayout ic = card();
@@ -798,17 +799,25 @@ public class MainActivity extends Activity {
                 final boolean op = OPEN.contains(sn);
                 LinearLayout h = new LinearLayout(this);
                 h.setGravity(Gravity.CENTER_VERTICAL);
-                h.setPadding(dp(4), dp(16), dp(4), dp(4));
-                ImageView si = ic(sec.startsWith("yurt") ? "home" : sec.startsWith("kredi") ? "card" : "person", DIM, 18);
+                h.setPadding(dp(6), dp(20), dp(6), dp(8));
+                ImageView si = ic(sec.startsWith("yurt") ? "home" : sec.startsWith("kredi") ? "card" : "person", FG, 20);
                 h.addView(si);
-                TextView stv = tv(sec, 13, DIM, true);
-                stv.setPadding(dp(8), 0, 0, 0);
+                TextView stv = tv(sec.toUpperCase(new Locale("tr")), 14, FG, true);
+                stv.setLetterSpacing(0.03f);
+                stv.setPadding(dp(10), 0, 0, 0);
                 h.addView(stv, new LinearLayout.LayoutParams(0, -2, 1));
-                ImageView ch = ic("chev", DIM, 20);
+                ImageView ch = ic("chev", FG, 20);
                 ch.setRotation(op || q.length() > 0 ? 90 : 0);
                 h.addView(ch);
                 h.setOnClickListener(v -> { if (!OPEN.remove(sn)) OPEN.add(sn); tiles(currentQuery()); });
                 tilesBox.addView(h);
+                View hLine = new View(this);
+                hLine.setBackgroundColor(LINE);
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, dp(1));
+                hlp.topMargin = dp(2);
+                hlp.leftMargin = dp(6);
+                hlp.rightMargin = dp(6);
+                tilesBox.addView(hLine, hlp);
                 rw = null;
             }
             shown = true;
@@ -1280,7 +1289,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
         add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
-        TextView t = tv("TC mini 4.5", 12, DIM, false);
+        TextView t = tv("TC mini 4.6", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
