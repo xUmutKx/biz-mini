@@ -404,7 +404,7 @@ public class MainActivity extends Activity {
                     String msg = d != null ? d.optString("message", d.optString("title", "")) : o.optString("message", "");
                     clearList();
                     LinearLayout c = card();
-                    c.addView(row("person", RED, mfa != null ? "iki adımlı doğrulama gerekiyor (henüz desteklenmiyor)" : (msg.length() > 0 ? msg : "giriş başarısız (kod " + code + ")"), false);
+                    c.addView(row("person", RED, mfa != null ? "iki adımlı doğrulama gerekiyor (henüz desteklenmiyor)" : (msg.length() > 0 ? msg : "giriş başarısız (kod " + code + ")"), false));
                     add(c);
                     add(btn("tekrar dene", false, v -> mkLoginScreen()));
                 } catch (Exception e) {
