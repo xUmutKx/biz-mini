@@ -604,9 +604,7 @@ public class MainActivity extends Activity {
     // ---------- e-devlet: arkada oku, önde native göster ----------
     WebView hid;
     int scrapeGen = -1, scrapeStep = 0;
-    static final String JS = "(function(){var t=document.body?document.body.innerText:'';"
-            + "var b=[].slice.call(document.querySelectorAll('input[type=submit],button,a.btn')).filter(function(x){return /devam|sorgula/i.test(x.value||x.innerText||'')})[0];"
-            + "if(b&&!window.__bz){window.__bz=1;b.click();return 'CLICK'}return t})()";
+    static final String JS = "(function(){var b=[].slice.call(document.querySelectorAll('input[type=submit],button,a.btn')).filter(function(x){return /devam|sorgula/i.test(x.value||x.innerText||'')})[0];if(b&&!window.__bz){window.__bz=1;b.click();return 'CLICK'}var SK=/^(script|style|noscript|nav|header|footer|aside|select|option|svg|iframe)$/i,CL=/(^|[\\s_-])(nav|menu|footer|header|skip|breadcrumb|share|rating|puan|sidebar|cookie|kvkk|accessib|searchBox|aramaKutusu|social|userInfo|favori)/i;function sk(e){if(SK.test(e.tagName))return 1;var c=(e.className&&e.className.baseVal===undefined?e.className:'')+' '+(e.id||'');if(CL.test(c))return 1;var cs=getComputedStyle(e);return cs.display==='none'||cs.visibility==='hidden'}function T(e){return (e.innerText||'').replace(/\\s+/g,' ').trim()}function P(e){var w=document.createTreeWalker(e,4),n,r=[];while(n=w.nextNode()){var x=n.nodeValue.replace(/\\s+/g,' ').trim();if(x)r.push(x)}return r.join(' · ')}var out=[],BL=/^(div|p|ul|ol|li|table|h[1-6]|form|section|article|fieldset|dl|dt|dd|main|tr)$/i;function W(e){if(sk(e))return;var g=e.tagName.toLowerCase();if(g==='table'){[].slice.call(e.rows).forEach(function(r){var c=[].slice.call(r.cells).map(T).filter(Boolean);if(c.length)out.push([r.querySelector('th')&&!r.querySelector('td')?'H':'r',c.join(' · ')])});return}if(/^h[1-6]$/.test(g)){var h=T(e);if(h)out.push(['h',h]);return}if(g==='a'&&e.href&&/^http/.test(e.href)&&e.href.indexOf('#')<0&&!/javascript/.test(e.href)){var a=P(e);if(a)out.push(['l',a,e.href]);return}if(g==='button'||(g==='input'&&/submit|button/.test(e.type))){var b=T(e)||e.value;if(b&&b.length<40)out.push(['b',b]);return}var kids=[].slice.call(e.children),hb=kids.some(function(k){return BL.test(k.tagName)||k.tagName==='A'&&k.children.length||k.tagName==='TABLE'});if(!hb){var t=T(e);if(t)out.push(['p',t]);var an=e.querySelectorAll('a[href]');if(an.length&&an.length<4)[].slice.call(an).forEach(function(a){if(a.href&&/^http/.test(a.href)&&a.href.indexOf('#')<0)out.push(['l',T(a),a.href])});return}for(var n=e.firstChild;n;n=n.nextSibling){if(n.nodeType===3){var x=n.nodeValue.replace(/\\s+/g,' ').trim();if(x)out.push(['p',x])}else if(n.nodeType===1)W(n)}}var root=document.querySelector('#contentStart,main,#mainContent,.mainContent,.contentWrapper,#content')||document.body;W(root);var seen={};out=out.filter(function(o){var k=o[0]+o[1];if(seen[k])return 0;seen[k]=1;return 1});return JSON.stringify(out.slice(0,200))})()";
 
     void scrape(String url) {
         loading();
@@ -640,9 +638,7 @@ public class MainActivity extends Activity {
     String searchQ = "";
     java.util.HashSet<String> base = new java.util.HashSet<>();
     LinearLayout resBox;
-    static final String COLLECT = "(function(){var r=[],s={};[].slice.call(document.querySelectorAll('a[href]')).forEach(function(a){"
-            + "var t=(a.innerText||'').trim().replace(/\\s+/g,' '),h=a.href;if(t.length>3&&t.length<140&&h.indexOf('turkiye.gov.tr/')>0&&h.indexOf('#')<0&&!/giris|javascript|mailto/i.test(h)&&!s[h]){s[h]=1;r.push([t,h])}});"
-            + "return JSON.stringify(r.slice(0,150))})()";
+    static final String COLLECT = "(function(){var SK=/^(script|style|noscript|nav|header|footer|aside|select|option|svg|iframe)$/i,CL=/(^|[\\s_-])(nav|menu|footer|header|skip|breadcrumb|share|rating|puan|sidebar|cookie|kvkk|accessib|searchBox|aramaKutusu|social|userInfo|favori)/i;function sk(e){if(SK.test(e.tagName))return 1;var c=(e.className&&e.className.baseVal===undefined?e.className:'')+' '+(e.id||'');if(CL.test(c))return 1;var cs=getComputedStyle(e);return cs.display==='none'||cs.visibility==='hidden'}function T(e){return (e.innerText||'').replace(/\\s+/g,' ').trim()}function P(e){var w=document.createTreeWalker(e,4),n,r=[];while(n=w.nextNode()){var x=n.nodeValue.replace(/\\s+/g,' ').trim();if(x)r.push(x)}return r.join(' · ')}var r=[],s={},BAD=/(erisilebilirlik|benim-sayfam|favori|gelen-kutusu|iletisim|guvenlik|hakkimizda|yasal|ana-sayfa|cikis|logout|giris|javascript|mailto)/i;[].slice.call(document.querySelectorAll('a[href]')).forEach(function(a){var h=a.href,p=a,bad=0;while(p&&p!==document.body){if(sk(p)){bad=1;break}p=p.parentElement}var t=P(a);if(!bad&&t.length>3&&t.length<160&&h.indexOf('turkiye.gov.tr/')>0&&h.indexOf('#')<0&&!BAD.test(h)&&!s[h]){s[h]=1;r.push([t,h])}});return JSON.stringify(r.slice(0,100))})()";
     static final String FILL = "(function(q){var i=document.querySelector('input[type=search],input[name=q],input[name=aranan],input[id*=search],input[placeholder*=yard]');"
             + "if(!i)return 'NOINPUT';i.focus();i.value=q;i.dispatchEvent(new Event('input',{bubbles:true}));var f=i.form;"
             + "if(f){if(f.requestSubmit)f.requestSubmit();else f.submit();return 'SUB'}"
@@ -735,9 +731,16 @@ public class MainActivity extends Activity {
             return;
         }
         for (final String[] x : out) {
+            String[] p = x[0].split(" · ");
+            final String ttl = p[p.length - 1];
             LinearLayout c = card();
-            c.addView(row("doc", FG, x[0], true));
-            c.setOnClickListener(v -> go(x[0], () -> scrape(x[1])));
+            c.addView(row("doc", FG, ttl, true));
+            if (p.length > 1) {
+                TextView sub = tv(p[0], 12, DIM, false);
+                sub.setPadding(dp(30), 0, 0, 0);
+                c.addView(sub);
+            }
+            c.setOnClickListener(v -> go(ttl, () -> scrape(x[1])));
             resBox.addView(c);
         }
     }
@@ -750,7 +753,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu temizle", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); toast("temizlendi"); }));
         add(btn("çıkış yap", false, v -> { logout(true); login(); }));
-        TextView t = tv("TC mini 3.2", 12, DIM, false);
+        TextView t = tv("TC mini 3.3", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
@@ -780,21 +783,52 @@ public class MainActivity extends Activity {
             if (t.equals("CLICK") && scrapeStep++ < 2) return;
             scrapeGen = -1;
             clearList();
-            String last = "";
+            renderBlocks(t);
+        });
+    }
+
+    static final String JUNK = "(?i)^(içeriğe git.*|ana sayfa|e-devlet kapısı|ana bölümler|aranan terim|favorilere ekle|puanla|paylaş|sayfa sonu bağlantıları|english|hakkımızda|yasal bildirim|işleminiz devam ediyor.*|kullanım kılavuzu|çıkış|geri|yazdır|gönder)$";
+
+    void renderBlocks(String json) {
+        try {
+            JSONArray a = new JSONArray(json);
+            String me = sp.getString("n", "").toLowerCase();
+            LinearLayout c = null;
             int n = 0;
-            LinearLayout c = card();
-            for (String ln : t.split("\n")) {
-                ln = ln.trim();
-                if (ln.length() < 2 || ln.equals(last)) continue;
-                last = ln;
-                TextView x = tv(ln, 14, n == 0 ? FG : 0xFFD0D0D0, n == 0);
-                x.setPadding(0, dp(3), 0, dp(3));
+            for (int i = 0; i < a.length(); i++) {
+                JSONArray o = a.getJSONArray(i);
+                String k = o.getString(0), t = o.getString(1);
+                if (t.length() < 2 || t.matches(JUNK) || t.toLowerCase().equals(me)) continue;
+                if (k.equals("l")) {
+                    c = null;
+                    final String href = o.getString(2);
+                    if (!href.contains("turkiye.gov.tr")) continue;
+                    String[] p = t.split(" · ");
+                    LinearLayout lc = card();
+                    lc.addView(row("chev", DIM, p[p.length - 1], true));
+                    if (p.length > 1) {
+                        TextView sub = tv(p[0], 12, DIM, false);
+                        sub.setPadding(dp(30), 0, 0, 0);
+                        lc.addView(sub);
+                    }
+                    final String ttl = p[p.length - 1];
+                    lc.setOnClickListener(v -> go(ttl, () -> scrape(href)));
+                    add(lc);
+                    n++;
+                    continue;
+                }
+                if (c == null) { c = card(); add(c); }
+                TextView x;
+                if (k.equals("h")) { x = tv(t, 16, FG, true); x.setPadding(0, dp(n == 0 ? 0 : 10), 0, dp(4)); }
+                else if (k.equals("H")) { x = tv(t.replace(" · ", "   "), 12, DIM, true); x.setPadding(0, dp(4), 0, dp(2)); }
+                else if (k.equals("r")) { x = tv(t.replace(" · ", "  ·  "), 13, 0xFFD8D8D8, false); x.setPadding(0, dp(6), 0, dp(6)); }
+                else if (k.equals("b")) continue;
+                else { x = tv(t, 14, 0xFFD0D0D0, false); x.setPadding(0, dp(3), 0, dp(3)); }
                 c.addView(x);
-                if (++n >= 70) break;
+                n++;
             }
             if (n == 0) empty("sonuç okunamadı");
-            else add(c);
-        });
+        } catch (Exception e) { empty("sonuç okunamadı"); }
     }
 
     boolean edMode;
