@@ -20,14 +20,14 @@ jobs:
       - name: build
         run: |
           for i in 1 2 3; do gradle --no-daemon assembleRelease && exit 0; echo retry $i; sleep $((i*30)); done; exit 1
-      - run: cp app/build/outputs/apk/release/app-release.apk devlet-mini.apk && ls -l devlet-mini.apk
+      - run: cp app/build/outputs/apk/release/app-release.apk tc-mini.apk && ls -l tc-mini.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: devlet-mini
-          path: devlet-mini.apk
+          name: tc-mini
+          path: tc-mini.apk
       - name: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest devlet-mini.apk --title "devlet mini" --notes "son build" --target "$GITHUB_SHA"
+          gh release create latest tc-mini.apk --title "TC mini" --notes "son build" --target "$GITHUB_SHA"

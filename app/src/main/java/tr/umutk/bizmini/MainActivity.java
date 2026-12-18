@@ -212,7 +212,8 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (webBox.getVisibility() == View.VISIBLE) {
             if (loginMode) { finish(); return; }
-            if (web.canGoBack()) { web.goBack(); return; }
+            if (web.canGoBack() && !edMode) { web.goBack(); return; }
+            edMode = false;
             hideWeb();
             return;
         }
@@ -285,7 +286,7 @@ public class MainActivity extends Activity {
             @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap bm) { cap(u); }
             @Override public void onPageFinished(WebView v, String u) {
                 CookieManager.getInstance().flush();
-                if (!loginMode && !u.startsWith("about:")) v.evaluateJavascript(DARK, null);
+                if (edMode && u.startsWith("https://www.turkiye.gov.tr") && !u.contains("giris")) { edMode = false; hideWeb(); toast("e-devlet girişi tamam"); }
             }
         });
         webBox.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -322,6 +323,7 @@ public class MainActivity extends Activity {
             case "x": return R.drawable.ic_x;
             case "wait": return R.drawable.ic_wait;
             case "fit": return R.drawable.ic_fit;
+            case "chev": return R.drawable.ic_chev;
             case "doc": return R.drawable.ic_doc;
             default: return R.drawable.ic_person;
         }
@@ -411,60 +413,48 @@ public class MainActivity extends Activity {
     }
 
     // ---------- ana sayfa ----------
-    // {bölüm, başlık, ikon, tür(n/w), hedef}
+    // {bölüm, başlık, ikon, tür(n=native, s=e-devlet metin, l=e-devlet giriş), hedef}
     static final String[][] T = {
         {"yurt işlemleri", "yurt izin", "event", "n", "izin"},
         {"yurt işlemleri", "evci adresi", "place", "n", "adres"},
         {"yurt işlemleri", "yurt nakil", "swap", "n", "nakil"},
         {"yurt işlemleri", "kayıt silme", "delete", "n", "kayit"},
-        {"yurt işlemleri", "öneri / şikayet / talep", "feedback", "n", "talep"},
-        {"yurt işlemleri", "katıldığım etkinlikler", "star", "n", "etkinlik"},
-        {"yurt işlemleri", "etkinlik yoklama", "ok", "w", "https://avmpanel.gsb.gov.tr/#/qr-kay%C4%B1tlar%C4%B1"},
-        {"yurt işlemleri", "yurt başvurusu", "home", "w", "https://www.turkiye.gov.tr/gsb-yurt-basvurusu"},
-        {"yurt işlemleri", "başvuru sonucu", "search", "w", "https://www.turkiye.gov.tr/gsb-yurt-basvuru-sonucu-sorgulama"},
-        {"yurt işlemleri", "asansör takip", "apps", "w", "https://biz.gsb.gov.tr/page/yurt/yurtAsansorTakip/"},
-        {"yurt işlemleri", "komşum", "person", "w", "https://komsum.gsb.gov.tr/Security/Login"},
-        {"kredi / burs", "yattı mı?", "card", "w", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
-        {"kredi / burs", "borç sorgulama", "card", "w", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
-        {"kredi / burs", "başvuru", "doc", "w", "https://www.turkiye.gov.tr/kyk-krediburs-basvurusu"},
-        {"kredi / burs", "iptal", "x", "w", "https://www.turkiye.gov.tr/kyk-kredi-burs-iptal-basvurusu"},
-        {"kredi / burs", "nakil", "swap", "w", "https://www.turkiye.gov.tr/kyk-kredi-burs-nakil-basvurusu"},
-        {"kredi / burs", "e-ödeme", "card", "w", "https://kyk.ziraatbank.com.tr/"},
-        {"kredi / burs", "sss", "feedback", "w", "https://kygm.gsb.gov.tr/Sayfalar/3228/3200/kredi-burs-hizmetleri.aspx"},
-        {"genciz / sporcuyuz", "gm online başvuru", "school", "w", "https://biz.gsb.gov.tr/Genciz/GmOnlineBasvuru/"},
-        {"genciz / sporcuyuz", "gm nakil", "swap", "w", "https://biz.gsb.gov.tr/Genciz/GmNakilTalebi/"},
-        {"genciz / sporcuyuz", "gm etkinliklerim", "star", "w", "https://biz.gsb.gov.tr/Genciz/GmKatildigimEtkinlikler/"},
-        {"genciz / sporcuyuz", "gençlik kampları", "school", "w", "https://e-genc.gsb.gov.tr/Kurum?kurumTipEnum=GenclikKampi"},
-        {"genciz / sporcuyuz", "his", "fit", "w", "https://biz.gsb.gov.tr/Sporcuyuz/HISNedir/"},
-        {"genciz / sporcuyuz", "online his", "fit", "w", "https://biz.gsb.gov.tr/Sporcuyuz/OnlineHIS/"},
-        {"genciz / sporcuyuz", "spor bilgi sistemi", "fit", "w", "https://www.turkiye.gov.tr/gsb-spor-bilgi-sistemi"},
-        {"e-devlet", "e-devlet ana sayfa", "person", "w", "https://www.turkiye.gov.tr/"},
-        {"e-devlet", "belge doğrulama", "doc", "w", "https://www.turkiye.gov.tr/belge-dogrulama"},
-        {"e-devlet", "mesajlarım", "feedback", "w", "https://www.turkiye.gov.tr/mesajlar"},
+        {"yurt işlemleri", "talep / şikayet", "feedback", "n", "talep"},
+        {"yurt işlemleri", "etkinliklerim", "star", "n", "etkinlik"},
+        {"kredi / burs", "burs yattı mı?", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
+        {"kredi / burs", "borç sorgulama", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
+        {"e-devlet", "e-devlet giriş", "person", "l", ""},
     };
+    static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
 
     void home() {
         home = true;
         cur = null;
         gen++;
+        final int g = gen;
         dt[0] = dt[1] = null;
-        titleTv.setText("devlet mini");
+        titleTv.setText("TC mini");
         backIv.setVisibility(View.GONE);
         clearList();
         String n = sp.getString("n", "");
         if (n.length() > 0) {
-            TextView h = tv(n.toLowerCase(new Locale("tr")), 14, DIM, false);
+            TextView h = tv(n.toLowerCase(new Locale("tr")), 13, DIM, false);
             h.setPadding(dp(6), 0, 0, dp(4));
             list.addView(h);
         }
+        final LinearLayout ic = card();
+        ic.addView(row("wait", DIM, "izin durumu…", false));
+        ic.setOnClickListener(v -> open(T[0]));
+        list.addView(ic);
+        homeIzin(ic, g);
         LinearLayout sb = new LinearLayout(this);
         sb.setGravity(Gravity.CENTER_VERTICAL);
         sb.setPadding(dp(14), 0, dp(14), 0);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD);
-        g.setCornerRadius(dp(14));
-        g.setStroke(dp(1), LINE);
-        sb.setBackground(g);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(CARD);
+        gd.setCornerRadius(dp(14));
+        gd.setStroke(dp(1), LINE);
+        sb.setBackground(gd);
         sb.addView(ic("search", DIM, 20));
         EditText q = new EditText(this);
         q.setHint("ara…");
@@ -476,7 +466,7 @@ public class MainActivity extends Activity {
         q.setPadding(dp(10), dp(12), 0, dp(12));
         sb.addView(q, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = dp(6);
+        sl.topMargin = dp(10);
         list.addView(sb, sl);
         tilesBox = new LinearLayout(this);
         tilesBox.setOrientation(LinearLayout.VERTICAL);
@@ -489,53 +479,88 @@ public class MainActivity extends Activity {
         });
     }
 
+    void homeIzin(final LinearLayout holder, final int g) {
+        api("GET", "/KYK/IzinTalepListesi", null, true, (c, b) -> {
+            if (g != gen || !ok(c)) return;
+            JSONArray a = arr(parse(b), 0);
+            JSONObject best = null;
+            String bs = null, today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
+            for (int i = 0; a != null && i < a.length(); i++) {
+                JSONObject it = a.optJSONObject(i);
+                if (it == null) continue;
+                String e = s(it, "bitistarihi");
+                if (num(it, "durum") == 4 || e == null || e.length() < 10 || e.substring(0, 10).compareTo(today) < 0) continue;
+                String st = String.valueOf(s(it, "baslangictarihi"));
+                if (bs == null || st.compareTo(bs) < 0) { best = it; bs = st; }
+            }
+            holder.removeAllViews();
+            if (best == null) { holder.addView(row("event", DIM, "yaklaşan izin yok", false)); return; }
+            int du = num(best, "durum");
+            holder.addView(row(du == 2 ? "ok" : "wait", du == 2 ? GREEN : AMBER, dmy(s(best, "baslangictarihi")) + "  →  " + dmy(s(best, "bitistarihi")), true));
+            holder.addView(row("event", DIM, du == 2 ? "izin onaylandı" : "onay bekliyor", false));
+        });
+    }
+
     void tiles(String q) {
         tilesBox.removeAllViews();
         q = q.toLowerCase(new Locale("tr")).trim();
         String sec = null;
         LinearLayout rw = null;
-        int k = 0;
+        boolean shown = false;
         for (String[] t : T) {
             if (q.length() > 0 && !(t[1] + " " + t[0]).contains(q)) continue;
             if (!t[0].equals(sec)) {
                 sec = t[0];
-                TextView h = tv(sec, 13, DIM, true);
-                h.setPadding(dp(4), dp(18), 0, dp(2));
+                final String sn = sec;
+                final boolean op = OPEN.contains(sn);
+                LinearLayout h = new LinearLayout(this);
+                h.setGravity(Gravity.CENTER_VERTICAL);
+                h.setPadding(dp(4), dp(16), dp(4), dp(4));
+                h.addView(tv(sec, 13, DIM, true), new LinearLayout.LayoutParams(0, -2, 1));
+                ImageView ch = ic("chev", DIM, 20);
+                ch.setRotation(op || q.length() > 0 ? 90 : 0);
+                h.addView(ch);
+                h.setOnClickListener(v -> { if (!OPEN.remove(sn)) OPEN.add(sn); tiles(currentQuery()); });
                 tilesBox.addView(h);
                 rw = null;
             }
-            if (rw == null || rw.getChildCount() == 2) {
+            shown = true;
+            if (q.length() == 0 && !OPEN.contains(t[0])) continue;
+            if (rw == null || rw.getChildCount() == 3) {
                 rw = new LinearLayout(this);
                 tilesBox.addView(rw);
             }
             final String[] ti = t;
             LinearLayout c = card();
-            c.setPadding(dp(14), dp(16), dp(14), dp(16));
+            c.setPadding(dp(10), dp(12), dp(10), dp(12));
+            c.setGravity(Gravity.CENTER_HORIZONTAL);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.topMargin = dp(8);
-            lp.rightMargin = rw.getChildCount() == 0 ? dp(8) : 0;
+            lp.topMargin = dp(6);
+            lp.rightMargin = dp(6);
             c.setLayoutParams(lp);
-            c.addView(ic(t[2], FG, 24));
-            TextView l = tv(t[1], 14, FG, true);
-            l.setPadding(0, dp(10), 0, 0);
+            c.addView(ic(t[2], FG, 22));
+            TextView l = tv(t[1], 12, FG, true);
+            l.setGravity(Gravity.CENTER);
+            l.setPadding(0, dp(8), 0, 0);
             c.addView(l);
             c.setOnClickListener(v -> open(ti));
             rw.addView(c);
-            k++;
         }
-        if (rw != null && rw.getChildCount() == 1) {
-            View sp2 = new View(this);
-            rw.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1));
-        }
-        if (k == 0) {
-            TextView e = tv("sonuç yok", 14, DIM, false);
-            e.setPadding(dp(4), dp(16), 0, 0);
-            tilesBox.addView(e);
+        if (!shown && q.length() == 0) return;
+        if (q.length() > 0) {
+            final String qq = q;
+            LinearLayout c = card();
+            c.addView(row("search", FG, "e-devlet'te ara: " + q, true));
+            c.setOnClickListener(v -> showWeb("https://www.turkiye.gov.tr/arama?q=" + Uri.encode(qq), "e-devlet arama"));
+            tilesBox.addView(c);
         }
     }
 
+    String currentQuery() { return ""; }
+
     void open(String[] t) {
-        if (t[3].equals("w")) { showWeb(t[4], t[1]); return; }
+        if (t[3].equals("s")) { go(t[1], () -> scrape(t[4])); return; }
+        if (t[3].equals("l")) { edLogin(); return; }
         switch (t[4]) {
             case "izin": go(t[1], this::izin); break;
             case "adres": go(t[1], this::adres); break;
@@ -544,6 +569,75 @@ public class MainActivity extends Activity {
             case "talep": go(t[1], this::talep); break;
             default: go(t[1], this::etkinlik);
         }
+    }
+
+    // ---------- e-devlet: arkada oku, önde native göster ----------
+    WebView hid;
+    int scrapeGen = -1, scrapeStep = 0;
+    static final String JS = "(function(){var t=document.body?document.body.innerText:'';"
+            + "var b=[].slice.call(document.querySelectorAll('input[type=submit],button,a.btn')).filter(function(x){return /devam|sorgula/i.test(x.value||x.innerText||'')})[0];"
+            + "if(b&&!window.__bz){window.__bz=1;b.click();return 'CLICK'}return t})()";
+
+    void scrape(String url) {
+        loading();
+        if (hid == null) {
+            hid = new WebView(this);
+            WebSettings ws = hid.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            hid.setAlpha(0);
+            hid.setWebViewClient(new WebViewClient() {
+                @Override public void onPageFinished(WebView v, String u) { CookieManager.getInstance().flush(); scrapeRun(v, u); }
+            });
+            ((FrameLayout) webBox.getParent()).addView(hid, new FrameLayout.LayoutParams(2, 2));
+            hid.setVisibility(View.VISIBLE);
+        }
+        scrapeGen = gen;
+        scrapeStep = 0;
+        hid.loadUrl(url);
+        final int g = gen;
+        ui.postDelayed(() -> { if (scrapeGen == g && g == gen) scrapeRun(hid, hid.getUrl()); }, 12000);
+    }
+
+    void scrapeRun(WebView v, String u) {
+        final int g = scrapeGen;
+        if (g < 0 || g != gen || u == null || u.startsWith("about:")) return;
+        if (u.contains("giris.turkiye.gov.tr") || u.contains("/Giris")) {
+            scrapeGen = -1;
+            clearList();
+            empty("önce e-devlet girişi yap");
+            add(btn("e-devlet giriş", true, x -> edLogin()));
+            return;
+        }
+        v.evaluateJavascript(JS, r -> {
+            if (g != scrapeGen || g != gen) return;
+            String t = "";
+            try { t = String.valueOf(new JSONTokener(r).nextValue()); } catch (Exception e) { }
+            if (t.equals("CLICK") && scrapeStep++ < 2) return;
+            scrapeGen = -1;
+            clearList();
+            String last = "";
+            int n = 0;
+            LinearLayout c = card();
+            for (String ln : t.split("\n")) {
+                ln = ln.trim();
+                if (ln.length() < 2 || ln.equals(last)) continue;
+                last = ln;
+                TextView x = tv(ln, 14, n == 0 ? FG : 0xFFD0D0D0, n == 0);
+                x.setPadding(0, dp(3), 0, dp(3));
+                c.addView(x);
+                if (++n >= 70) break;
+            }
+            if (n == 0) empty("sonuç okunamadı");
+            else add(c);
+        });
+    }
+
+    boolean edMode;
+
+    void edLogin() {
+        edMode = true;
+        showWeb("https://giris.turkiye.gov.tr/Giris/gir", "e-Devlet girişi");
     }
 
     // ---------- web ----------
@@ -741,7 +835,7 @@ public class MainActivity extends Activity {
 
     void pick(final int i, final TextView t) {
         Calendar n = Calendar.getInstance();
-        new DatePickerDialog(this, android.R.style.Theme_Material_Dialog_Alert, (v, y, m, d) -> {
+        new DatePickerDialog(this, R.style.D, (v, y, m, d) -> {
             Calendar c = Calendar.getInstance();
             c.set(y, m, d, 12, 0, 0);
             c.set(Calendar.MILLISECOND, 0);
