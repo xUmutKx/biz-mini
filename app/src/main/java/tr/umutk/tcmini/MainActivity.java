@@ -368,6 +368,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (edVerify) { if (hid.canGoBack()) { hid.goBack(); return; } edUnreveal(); return; }
         if (webBox.getVisibility() == View.VISIBLE) {
             if (web.canGoBack()) { web.goBack(); return; }
             if (loginMode) {
@@ -852,7 +853,7 @@ public class MainActivity extends Activity {
     // ---------- e-devlet: gizli WebView sadece motor, görünüm tamamen native ----------
     WebView hid;
     int edGen = -1, edNav = 0, edTry = 0;
-    boolean edScreen, edClear;
+    boolean edScreen, edClear, edVerify;
     String edUrl;
     static final String EXT = "(function(){window.__bzEls=[];function R(e){__bzEls.push(e);return __bzEls.length-1}var SK=/^(script|style|noscript|nav|header|footer|aside|svg|iframe|option)$/i,CL=/(^|[\\s_-])(nav|menu|footer|skip|breadcrumb|share|rating|puan|sidebar|cookie|kvkk|accessib|social|userInfo|favori)/i;function sk(e){if(SK.test(e.tagName))return 1;var c=(e.className&&e.className.baseVal===undefined?e.className:'')+' '+(e.id||'');if(CL.test(c))return 1;var cs=getComputedStyle(e);return cs.display==='none'||cs.visibility==='hidden'}function T(e){return (e.innerText||e.textContent||'').replace(/\\s+/g,' ').trim()}function P(e){var w=document.createTreeWalker(e,4),n,r=[];while(n=w.nextNode()){var x=n.nodeValue.replace(/\\s+/g,' ').trim();if(x)r.push(x)}return r.join(' · ')}function lab(e){var t='';if(e.id){var l=document.querySelector('label[for=\"'+e.id+'\"]');if(l)t=T(l)}if(!t){var p=e.closest('label');if(p)t=T(p)}if(!t)t=e.getAttribute('aria-label')||e.placeholder||e.title||'';if(!t){var q=e.previousElementSibling;if(q&&!/^(INPUT|SELECT|TEXTAREA)$/.test(q.tagName))t=T(q)}return t.slice(0,90)}var out=[];function W(e){if(sk(e))return;var g=e.tagName;if(g==='TABLE'){[].forEach.call(e.rows,function(r){var cells=[],acts=[];[].forEach.call(r.cells,function(c){[].forEach.call(c.querySelectorAll('a,button,input[type=submit],input[type=button]'),function(a){var t=a.tagName==='INPUT'?a.value:T(a);if(t&&!sk(a))acts.push([t.slice(0,30),R(a)])});var t=T(c);acts.forEach(function(a){t=t.split(a[0]).join('')});t=t.trim();if(t)cells.push(t)});if(cells.length||acts.length)out.push([r.querySelector('th')&&!r.querySelector('td')?'H':'r',cells.join(' · '),acts])});return}if(/^H[1-6]$/.test(g)){var h=T(e);if(h)out.push(['h',h]);return}if(g==='A'){var t=P(e),hr=e.getAttribute('href')||'';if(t&&!/^(mailto|tel):/.test(hr))out.push(['l',t,R(e)]);return}if(g==='BUTTON'||(g==='INPUT'&&/submit|button|image/.test(e.type))){var b=T(e)||e.value||e.title||'';if(b)out.push(['b',b.slice(0,40),R(e)]);return}if(g==='INPUT'){var ty=(e.type||'text').toLowerCase();if(ty==='hidden')return;if(ty==='checkbox'||ty==='radio')out.push(['c',lab(e),R(e),e.checked?1:0,ty,e.name||'']);else out.push(['i',lab(e),R(e),e.value||'',ty]);return}if(g==='TEXTAREA'){out.push(['i',lab(e),R(e),e.value||'','area']);return}if(g==='SELECT'){out.push(['s',lab(e),R(e),e.selectedIndex,[].map.call(e.options,function(o){return [o.value,o.text.trim()]})]);return}if(g==='LABEL'&&e.querySelector('input,select,textarea')){[].forEach.call(e.children,W);return}if(!e.querySelector('a,button,input,select,textarea,table,h1,h2,h3,h4,h5,h6')){var x=T(e);if(x)out.push(['p',x]);return}for(var n=e.firstChild;n;n=n.nextSibling){if(n.nodeType===3){var y=n.nodeValue.replace(/\\s+/g,' ').trim();if(y)out.push(['p',y])}else if(n.nodeType===1)W(n)}}var root=document.querySelector('#contentStart,main,#mainContent,.mainContent,.contentWrapper,#content')||document.body;W(root);var seen={},res=[];out.forEach(function(o,i){var k=o[0]+o[1]+(o[2]||'');if(o[0]=='p'||o[0]=='h'){if(seen[k])return;seen[k]=1}if(o[0]=='p'&&out[i+1]&&/^[isc]$/.test(out[i+1][0])&&out[i+1][1]===o[1])return;res.push(o)});return JSON.stringify(res.slice(0,400))})()";
     static final String FIND = "(function(t){var a=[].slice.call(document.querySelectorAll('a[href]')).filter(function(x){return (x.textContent||'').replace(/\\s+/g,' ').trim().toLocaleLowerCase('tr').indexOf(t)==0&&x.href.indexOf('turkiye.gov.tr')>0})[0];return a?a.href:'NO'})(";
@@ -904,6 +905,10 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v, String u) {
                 CookieManager.getInstance().flush();
+                if (edVerify && u != null && (u.contains("www.turkiye.gov.tr") || u.contains("gsbbizapi"))
+                        && !u.contains("kimlikdogrulama") && !u.contains("KimlikDogrulama") && !u.contains("mobilonay") && !u.contains("MobilOnay") && !u.contains("otp") && !u.contains("OtpDogrula")) {
+                    edUnreveal();
+                }
                 if (edGen >= 0 && edGen == gen) edPage(v, u);
             }
         });
@@ -913,6 +918,30 @@ public class MainActivity extends Activity {
     void scrape(final String url) {
         go("e-devlet", () -> edLoad(url));
         edScreen = true;
+    }
+
+    void edReveal(final String u) {
+        edVerify = true;
+        edMode = false;
+        loginMode = false;
+        FrameLayout parent = (FrameLayout) hid.getParent();
+        parent.removeView(hid);
+        hid.setAlpha(1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -1);
+        webBox.addView(hid, 1, lp);
+        web.setVisibility(View.GONE);
+        webBox.setVisibility(View.VISIBLE);
+        webTitle.setText("kimlik doğrulama");
+    }
+
+    void edUnreveal() {
+        if (!edVerify) return;
+        edVerify = false;
+        hid.setAlpha(0);
+        ((LinearLayout) hid.getParent()).removeView(hid);
+        web.setVisibility(View.VISIBLE);
+        hideWeb();
+        ((FrameLayout) webBox.getParent()).addView(hid, 0, new FrameLayout.LayoutParams(dp(360), dp(780)));
     }
 
     void edLoad(String url) {
@@ -939,6 +968,10 @@ public class MainActivity extends Activity {
             c.addView(row("person", FG, "e-devlet girişi gerekli", true));
             add(c);
             add(btn("giriş yap", true, x -> edLogin()));
+            return;
+        }
+        if (u.contains("kimlikdogrulama") || u.contains("KimlikDogrulama") || u.contains("mobilonay") || u.contains("MobilOnay") || u.contains("otp") || u.contains("OtpDogrula")) {
+            edReveal(u);
             return;
         }
         final int seq = edNav;
@@ -1201,7 +1234,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
         add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
-        TextView t = tv("TC mini 4.0", 12, DIM, false);
+        TextView t = tv("TC mini 4.1", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
