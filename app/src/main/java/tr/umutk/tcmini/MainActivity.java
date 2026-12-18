@@ -333,6 +333,8 @@ public class MainActivity extends Activity {
                 c.setReadTimeout(30000);
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 c.setRequestProperty("Accept", "application/json");
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) MuzeKart/2.1.4");
+                c.setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9");
                 if (authHeader != null) c.setRequestProperty("Authorization", authHeader);
                 if (b != null) { c.setDoOutput(true); c.getOutputStream().write(b.getBytes("UTF-8")); }
                 code = c.getResponseCode();
@@ -400,17 +402,80 @@ public class MainActivity extends Activity {
                         mkCards();
                         return;
                     }
-                    JSONObject mfa = d != null ? d.optJSONObject("mfaVerification") : null;
+                    Object mfaRaw = d != null ? d.opt("mfaVerification") : null;
+                    boolean needMfa = mfaRaw != null && !(mfaRaw instanceof Boolean && !((Boolean) mfaRaw));
+                    String tmpTok = d != null ? d.optString("temporaryToken", "") : "";
+                    if (needMfa) { mkSendOtp(tmpTok); return; }
                     String msg = d != null ? d.optString("message", d.optString("title", "")) : o.optString("message", "");
                     clearList();
                     LinearLayout c = card();
-                    c.addView(row("person", RED, mfa != null ? "iki adımlı doğrulama gerekiyor (henüz desteklenmiyor)" : (msg.length() > 0 ? msg : "giriş başarısız (kod " + code + ")"), false));
+                    c.addView(row("person", RED, msg.length() > 0 ? msg : "giriş başarısız (kod " + code + ")", false));
                     add(c);
                     add(btn("tekrar dene", false, v -> mkLoginScreen()));
                 } catch (Exception e) {
                     clearList();
                     empty("beklenmeyen yanıt (kod " + code + "): " + (out.length() > 200 ? out.substring(0, 200) : out));
                     add(btn("tekrar dene", false, v -> mkLoginScreen()));
+                }
+            });
+        } catch (Exception e) { empty("hata"); }
+    }
+
+    void mkSendOtp(String tmpTok) {
+        loading();
+        try {
+            JSONObject b = new JSONObject();
+            if (tmpTok.length() > 0) b.put("temporaryToken", tmpTok);
+            mkApi("POST", "user/SendOTPCode", b.toString(), false, (code, out) -> {
+                String tok2 = tmpTok;
+                try {
+                    JSONObject o = new JSONObject(out);
+                    JSONObject d = o.optJSONObject("data");
+                    if (d != null && d.optString("token", "").length() > 0) tok2 = d.optString("token", "");
+                } catch (Exception ignored) {}
+                mkOtpScreen(tok2);
+            });
+        } catch (Exception e) { empty("hata"); }
+    }
+
+    void mkOtpScreen(String tmpTok) {
+        clearList();
+        LinearLayout c = card();
+        c.addView(row("card", FG, "e-postana gelen kodu gir", true));
+        add(c);
+        final EditText code0 = edit("6 haneli kod", InputType.TYPE_CLASS_NUMBER);
+        LinearLayout fc = card();
+        fc.addView(code0);
+        add(fc);
+        add(btn("doğrula", true, v -> mkValidateOtp(tmpTok, code0.getText().toString().trim())));
+        add(btn("kodu tekrar gönder", false, v -> mkSendOtp(tmpTok)));
+        TextView n = tv("not: doğrulama isteği henüz test edilmedi, hata alırsan ekran görüntüsü at", 12, DIM, false);
+        n.setPadding(dp(4), dp(14), 0, 0);
+        add(n);
+    }
+
+    void mkValidateOtp(String tmpTok, String code0) {
+        loading();
+        try {
+            JSONObject b = new JSONObject().put("temporaryToken", tmpTok).put("code", code0);
+            mkApi("POST", "user/ValidateOTPCode", b.toString(), false, (code, out) -> {
+                try {
+                    JSONObject o = new JSONObject(out);
+                    JSONObject d = o.optJSONObject("data");
+                    String tok = d != null ? d.optString("token", "") : o.optString("token", "");
+                    if (tok.length() > 0) {
+                        sp.edit().putString("mkT", tok).apply();
+                        mkCards();
+                        return;
+                    }
+                    String msg = d != null ? d.optString("message", d.optString("title", "")) : o.optString("message", "");
+                    clearList();
+                    empty(msg.length() > 0 ? msg : "doğrulama başarısız (kod " + code + ")");
+                    add(btn("tekrar dene", false, v -> mkOtpScreen(tmpTok)));
+                } catch (Exception e) {
+                    clearList();
+                    empty("beklenmeyen yanıt (kod " + code + "): " + (out.length() > 200 ? out.substring(0, 200) : out));
+                    add(btn("tekrar dene", false, v -> mkOtpScreen(tmpTok)));
                 }
             });
         } catch (Exception e) { empty("hata"); }
