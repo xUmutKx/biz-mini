@@ -1,7 +1,21 @@
 package tr.umutk.bizmini;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.app.DownloadManager;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.widget.ProgressBar;
 import android.content.SharedPreferences;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -61,7 +75,147 @@ public class MainActivity extends Activity {
             + "s.textContent='#skipLinks,.skipLinks,footer,#footer,.footer,#pageFooter,.pageFooter,.breadcrumb,#breadcrumb,.breadcrumbs,.share,.socialShare,.shareBox,.rating,.ratingArea,.serviceRating,#feedback,.cookieBar,.kvkk{display:none!important}"
             + "body{background:#fff!important;-webkit-text-size-adjust:100%!important}';document.documentElement.appendChild(s);"
             + "if(!document.querySelector('meta[name=viewport]')){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';document.head&&document.head.appendChild(m)}})()";
-    String pendQ;
+    String pendQ, pendNav;
+    ProgressBar prog;
+    ValueCallback<Uri[]> fcb;
+    static final String BLACK = "(function(){if(location.host.indexOf('turkiye.gov.tr')<0)return;var W=innerWidth;[].forEach.call(document.querySelectorAll('video'),function(v){v.style.setProperty('display','none','important')});"
+            + "[].forEach.call(document.querySelectorAll('body,body *'),function(e){var g=e.tagName;if(g=='IMG'||g=='svg'||g=='path'||g=='INPUT'||g=='BUTTON'||g=='SELECT'||g=='I')return;var r=e.getBoundingClientRect();if(r.width<W*0.6||r.height<30)return;"
+            + "var cs=getComputedStyle(e);if(cs.backgroundImage!='none')e.style.setProperty('background-image','none','important');var m=cs.backgroundColor.match(/[\\d.]+/g);"
+            + "if(m&&(m.length<4||+m[3]>0)&&(+m[0]+ +m[1]+ +m[2])<735)e.style.setProperty('background-color','#fff','important')})})()";
+
+    void setWebTitle(String tt) {
+        if (loginMode || edMode || tt == null || tt.length() == 0 || tt.startsWith("http") || tt.contains("turkiye.gov.tr/")) return;
+        String t = tt.split(" \\| ")[0].replace("Devletin Kısayolu", "").replace("e-Devlet Kapısı", "e-devlet").trim();
+        if (t.length() == 0 || t.equals("-")) t = "e-devlet";
+        webTitle.setText(t);
+    }
+
+    void dlg(String m, boolean cancel, final JsResult r) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this, R.style.D).setMessage(m).setPositiveButton("tamam", (a, x) -> r.confirm());
+        if (cancel) b.setNegativeButton("vazgeç", (a, x) -> r.cancel());
+        b.setOnCancelListener(a -> r.cancel()).show();
+    }
+
+    void ext(String u) {
+        try {
+            Intent i = u.startsWith("intent:") ? Intent.parseUri(u, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            i.setComponent(null);
+            try { startActivity(i); }
+            catch (Exception e) {
+                String fb = i.getStringExtra("browser_fallback_url");
+                if (fb != null) web.loadUrl(fb);
+                else if (i.getPackage() != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + i.getPackage())));
+            }
+        } catch (Exception e) { toast("açılamadı"); }
+    }
+
+    @Override protected void onActivityResult(int rq, int rc, Intent d) {
+        if (rq == 7 && fcb != null) { fcb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(rc, d)); fcb = null; return; }
+        super.onActivityResult(rq, rc, d);
+    }
+
+    void download(String url, String ua, String cd, String mime) {
+        String name = URLUtil.guessFileName(url, cd, mime);
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            web.evaluateJavascript("(function(){fetch(" + JSONObject.quote(url) + ").then(function(r){return r.blob()}).then(function(b){var f=new FileReader();f.onload=function(){BZ.save(f.result.split(',')[1]," + JSONObject.quote(mime == null ? "" : mime) + "," + JSONObject.quote(name) + ")};f.readAsDataURL(b)}).catch(function(e){BZ.err(''+e)})})()", null);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != 0) {
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 9);
+            toast("izin ver, sonra tekrar indir");
+            return;
+        }
+        try {
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+            String ck = CookieManager.getInstance().getCookie(url);
+            if (ck != null) r.addRequestHeader("Cookie", ck);
+            r.addRequestHeader("User-Agent", ua);
+            r.addRequestHeader("Referer", web.getUrl());
+            if (mime != null) r.setMimeType(mime);
+            r.setTitle(name);
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+            toast("indiriliyor: " + name);
+        } catch (Exception e) { toast("indirilemedi: " + e.getMessage()); }
+    }
+
+    class Bridge {
+        @JavascriptInterface public void save(String b64, String mime, String name) {
+            try {
+                byte[] d = Base64.decode(b64, 0);
+                if (mime == null || mime.length() == 0) mime = "application/pdf";
+                if (!name.contains(".") && mime.contains("pdf")) name += ".pdf";
+                Uri out;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    java.io.OutputStream os = getContentResolver().openOutputStream(out);
+                    os.write(d); os.close();
+                } else {
+                    java.io.File f = new java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name);
+                    java.io.FileOutputStream os = new java.io.FileOutputStream(f);
+                    os.write(d); os.close();
+                    out = null;
+                }
+                final Uri o = out; final String m = mime, n = name;
+                ui.post(() -> {
+                    toast("indirildi: " + n);
+                    if (o != null) try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(o, m).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } catch (Exception e) { }
+                });
+            } catch (Exception e) { final String er = e.toString(); ui.post(() -> toast("indirilemedi: " + er)); }
+        }
+        @JavascriptInterface public void err(String e) { ui.post(() -> toast("indirilemedi: " + e)); }
+    }
+
+    // sık kullanılan e-devlet hizmetleri
+    void svcRec(String title, String u) {
+        if (title == null || u == null || !u.startsWith("https://www.turkiye.gov.tr/")) return;
+        String path = Uri.parse(u).getPath();
+        if (path == null || path.length() < 4 || path.matches("(?i)/(arama|giris|cikis|mesaj|kurumlar|hizmetler|belediyeler|firmalar|universiteler|404).*")) return;
+        String t = title.split(" \\| ")[0].replace("Devletin Kısayolu", "").trim();
+        if (t.length() < 3 || t.contains("404") || t.toLowerCase().contains("bulunamad")) return;
+        String key = "https://www.turkiye.gov.tr" + path;
+        try {
+            JSONArray a = new JSONArray(sp.getString("svc", "[]")), b = new JSONArray();
+            int c = 0;
+            for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); if (o.optString("u").equals(key)) c = o.optInt("c"); else b.put(o); }
+            JSONObject n = new JSONObject().put("t", t).put("u", key).put("c", c + 1).put("l", System.currentTimeMillis());
+            JSONArray r = new JSONArray().put(n);
+            for (int i = 0; i < b.length() && i < 40; i++) r.put(b.get(i));
+            sp.edit().putString("svc", r.toString()).apply();
+        } catch (Exception e) { }
+    }
+
+    JSONArray svcTop(int n, String q) {
+        JSONArray out = new JSONArray();
+        try {
+            JSONArray a = new JSONArray(sp.getString("svc", "[]"));
+            List<JSONObject> l = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); if (q.length() == 0 || o.optString("t").toLowerCase(new Locale("tr")).contains(q)) l.add(o); }
+            Collections.sort(l, (x, y) -> y.optInt("c") != x.optInt("c") ? y.optInt("c") - x.optInt("c") : Long.compare(y.optLong("l"), x.optLong("l")));
+            for (int i = 0; i < l.size() && i < n; i++) out.put(l.get(i));
+        } catch (Exception e) { }
+        return out;
+    }
+
+    List<String> hist() {
+        List<String> l = new ArrayList<>();
+        try { JSONArray a = new JSONArray(sp.getString("hist", "[]")); for (int i = 0; i < a.length(); i++) l.add(a.getString(i)); } catch (Exception e) { }
+        return l;
+    }
+
+    void histAdd(String q) {
+        List<String> l = hist();
+        l.remove(q);
+        l.add(0, q);
+        JSONArray a = new JSONArray();
+        for (int i = 0; i < l.size() && i < 12; i++) a.put(l.get(i));
+        sp.edit().putString("hist", a.toString()).apply();
+    }
 
     interface CB { void r(int code, String body); }
 
@@ -217,7 +371,7 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (webBox.getVisibility() == View.VISIBLE) {
-            if (loginMode) { finish(); return; }
+            if (loginMode) { if (sp.getString("t", null) != null) { loginMode = false; hideWeb(); return; } finish(); return; }
             if (web.canGoBack() && !edMode) { web.goBack(); return; }
             edMode = false;
             hideWeb();
@@ -253,10 +407,6 @@ public class MainActivity extends Activity {
         st.setPadding(dp(10), dp(10), dp(10), dp(10));
         st.setOnClickListener(v -> go("ayarlar", this::settings));
         head.addView(st, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        ImageView out = ic("logout", RED, 22);
-        out.setPadding(dp(10), dp(10), dp(10), dp(10));
-        out.setOnClickListener(v -> { logout(true); login(); });
-        head.addView(out, new LinearLayout.LayoutParams(dp(44), dp(44)));
         col.addView(head);
 
         ScrollView sv = new ScrollView(this);
@@ -276,7 +426,7 @@ public class MainActivity extends Activity {
         wh.setGravity(Gravity.CENTER_VERTICAL);
         ImageView wb = ic("back", FG, 24);
         wb.setPadding(dp(18), dp(12), dp(12), dp(12));
-        wb.setOnClickListener(v -> { if (loginMode) finish(); else hideWeb(); });
+        wb.setOnClickListener(v -> onBackPressed());
         wh.addView(wb, new LinearLayout.LayoutParams(dp(60), dp(48)));
         webTitle = tv("", 16, FG, true);
         webTitle.setSingleLine(true);
@@ -291,26 +441,70 @@ public class MainActivity extends Activity {
         wx.setOnClickListener(v -> { if (!loginMode) hideWeb(); });
         wh.addView(wx, new LinearLayout.LayoutParams(dp(52), dp(44)));
         webBox.addView(wh);
+        prog = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        prog.setMax(100);
+        prog.setProgressTintList(android.content.res.ColorStateList.valueOf(FG));
+        prog.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(BG));
+        webBox.addView(prog, new LinearLayout.LayoutParams(-1, dp(2)));
         web = new WebView(this);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setUseWideViewPort(true);
         ws.setLoadWithOverviewMode(true);
+        ws.setUserAgentString(ws.getUserAgentString().replace("; wv", ""));
+        ws.setJavaScriptCanOpenWindowsAutomatically(true);
+        web.addJavascriptInterface(new Bridge(), "BZ");
+        web.setDownloadListener((url, ua, cd, mime, len) -> download(url, ua, cd, mime));
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsAlert(WebView v, String u, String m, JsResult r) { dlg(m, false, r); return true; }
+            @Override public boolean onJsConfirm(WebView v, String u, String m, JsResult r) { dlg(m, true, r); return true; }
+            @Override public boolean onJsPrompt(WebView v, String u, String m, String d, JsPromptResult r) {
+                final EditText e = edit(m, InputType.TYPE_CLASS_TEXT);
+                e.setText(d);
+                new AlertDialog.Builder(MainActivity.this, R.style.D).setView(e)
+                        .setPositiveButton("tamam", (a, b) -> r.confirm(e.getText().toString()))
+                        .setNegativeButton("vazgeç", (a, b) -> r.cancel()).setOnCancelListener(a -> r.cancel()).show();
+                return true;
+            }
+            @Override public void onProgressChanged(WebView v, int p) { prog.setProgress(p); prog.setVisibility(p >= 100 ? View.INVISIBLE : View.VISIBLE); }
+            @Override public void onReceivedTitle(WebView v, String t) { setWebTitle(t); }
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams fp) {
+                if (fcb != null) fcb.onReceiveValue(null);
+                fcb = cb;
+                try { startActivityForResult(fp.createIntent(), 7); } catch (Exception e) { fcb = null; return false; }
+                return true;
+            }
+        });
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, true);
         web.setBackgroundColor(BG);
         web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return cap(r.getUrl().toString()); }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (!u.startsWith("http") && !u.startsWith("about:") && !u.startsWith("blob:") && !u.startsWith("data:")) { ext(u); return true; }
+                return cap(u);
+            }
             @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap bm) { if (!cap(u)) { v.evaluateJavascript(DARK, null); v.evaluateJavascript(CLEAN, null); } }
             @Override public void onPageFinished(WebView v, String u) {
                 CookieManager.getInstance().flush();
-                if (!u.startsWith("about:")) { v.evaluateJavascript(DARK, null); v.evaluateJavascript(CLEAN, null); }
+                if (!u.startsWith("about:")) {
+                    v.evaluateJavascript(DARK, null); v.evaluateJavascript(CLEAN, null); v.evaluateJavascript(BLACK, null);
+                    ui.postDelayed(() -> web.evaluateJavascript(BLACK, null), 900);
+                    ui.postDelayed(() -> web.evaluateJavascript(BLACK, null), 2500);
+                }
+                if (u.contains("giris.turkiye.gov.tr") && !edMode && !loginMode) sp.edit().putBoolean("ed", false).apply();
+                if (pendNav != null && u.contains("www.turkiye.gov.tr")) {
+                    final String nv = pendNav; pendNav = null;
+                    v.evaluateJavascript("(function(t){var a=[].slice.call(document.querySelectorAll('a[href]')).filter(function(x){return (x.textContent||'').replace(/\\s+/g,' ').trim().toLocaleLowerCase('tr').indexOf(t)==0&&x.href.indexOf('turkiye.gov.tr')>0})[0];if(a){location.href=a.href;return 'OK'}return 'NO'})(" + JSONObject.quote(nv) + ")",
+                            r -> { if (r != null && r.contains("NO")) { if (u.contains("giris") || !sp.getBoolean("ed", false)) edLogin(); else toast(nv + " bulunamadı"); } });
+                }
+                if (!loginMode && !edMode) svcRec(v.getTitle(), u);
                 if (pendQ != null && u.contains("www.turkiye.gov.tr")) { final String q = pendQ; pendQ = null; v.evaluateJavascript(FILL + JSONObject.quote(q) + ")", r -> { if (r != null && r.contains("NOINPUT")) v.loadUrl("https://www.turkiye.gov.tr/arama?aranan=" + Uri.encode(q)); }); }
                 String tt = v.getTitle();
-                if (!loginMode && !edMode && tt != null && tt.length() > 0 && !tt.startsWith("http")) webTitle.setText(tt.replace(" | turkiye.gov.tr", "").replace("e-Devlet Kapısı", "e-devlet").trim());
-                if (edMode && u.startsWith("https://www.turkiye.gov.tr") && !u.contains("giris")) { edMode = false; hideWeb(); toast("e-devlet girişi tamam"); }
+                setWebTitle(tt);
+                if (edMode && u.startsWith("https://www.turkiye.gov.tr") && !u.contains("giris")) { edMode = false; sp.edit().putBoolean("ed", true).apply(); hideWeb(); toast("e-devlet girişi tamam"); if (home) home(); }
             }
         });
         webBox.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -458,13 +652,14 @@ public class MainActivity extends Activity {
         {"yurt işlemleri", "kayıt silme", "delete", "n", "kayit"},
         {"yurt işlemleri", "talep", "feedback", "n", "talep"},
         {"yurt işlemleri", "etkinlik", "star", "n", "etkinlik"},
-        {"kredi / burs", "burs", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
-        {"kredi / burs", "borç", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
+        {"yurt işlemleri", "burs", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
+        {"yurt işlemleri", "kredi borcu", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
         {"e-devlet", "giriş", "person", "l", ""},
         {"e-devlet", "ara", "search", "e", ""},
         {"e-devlet", "ana sayfa", "home", "s", "https://www.turkiye.gov.tr/"},
-        {"e-devlet", "gelen kutusu", "doc", "s", "https://www.turkiye.gov.tr/mesajlar"},
-        {"e-devlet", "bilgilerim", "person", "s", "https://www.turkiye.gov.tr/bilgilerim"},
+        {"e-devlet", "gelen kutusu", "doc", "x", "gelen kutusu"},
+        {"e-devlet", "bilgilerim", "person", "x", "bilgilerim"},
+        {"e-devlet", "belgelerim", "doc", "x", "belgelerim"},
     };
     boolean seeded;
     static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
@@ -555,6 +750,7 @@ public class MainActivity extends Activity {
         boolean shown = false;
         for (String[] t : T) {
             if (q.length() > 0 && !(t[1] + " " + t[0]).contains(q)) continue;
+            if (t[3].equals("l") && sp.getBoolean("ed", false)) continue;
             if (!t[0].equals(sec)) {
                 sec = t[0];
                 final String sn = sec;
@@ -576,27 +772,43 @@ public class MainActivity extends Activity {
             }
             shown = true;
             if (q.length() == 0 && !OPEN.contains(t[0])) continue;
-            if (rw == null || rw.getChildCount() == 3) {
+            if (rw == null || rw.getChildCount() == 4) {
                 rw = new LinearLayout(this);
                 tilesBox.addView(rw);
             }
             final String[] ti = t;
             LinearLayout c = card();
-            c.setPadding(dp(10), dp(12), dp(10), dp(12));
+            c.setPadding(dp(4), dp(10), dp(4), dp(9));
             c.setGravity(Gravity.CENTER_HORIZONTAL);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.topMargin = dp(6);
             lp.rightMargin = dp(6);
             c.setLayoutParams(lp);
-            c.addView(ic(t[2], FG, 22));
-            TextView l = tv(t[1], 12, FG, true);
+            c.addView(ic(t[2], FG, 20));
+            TextView l = tv(t[1], 11, 0xFFDDDDDD, true);
             l.setSingleLine(true);
             l.setEllipsize(android.text.TextUtils.TruncateAt.END);
             l.setGravity(Gravity.CENTER);
-            l.setPadding(0, dp(8), 0, 0);
+            l.setPadding(0, dp(6), 0, 0);
             c.addView(l);
             c.setOnClickListener(v -> open(ti));
             rw.addView(c);
+        }
+        if (rw != null) while (rw.getChildCount() < 4) { View sp0 = new View(this); LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, 1, 1); lp0.rightMargin = dp(6); rw.addView(sp0, lp0); }
+        JSONArray sv = svcTop(q.length() > 0 ? 8 : 5, q);
+        if (sv.length() > 0) {
+            TextView h = tv(q.length() > 0 ? "hizmetler" : "sık kullanılan", 13, DIM, true);
+            h.setPadding(dp(4), dp(16), 0, dp(2));
+            tilesBox.addView(h);
+            for (int i = 0; i < sv.length(); i++) {
+                final JSONObject o = sv.optJSONObject(i);
+                LinearLayout c = card();
+                c.setPadding(dp(14), dp(10), dp(14), dp(10));
+                c.addView(row("doc", FG, o.optString("t"), false));
+                c.setOnClickListener(v -> scrape(o.optString("u")));
+                ((LinearLayout.LayoutParams) c.getLayoutParams()).topMargin = dp(6);
+                tilesBox.addView(c);
+            }
         }
         if (q.length() > 0) {
             final String qq = q;
@@ -612,6 +824,7 @@ public class MainActivity extends Activity {
     void open(String[] t) {
         if (t[3].equals("s")) { scrape(t[4]); return; }
         if (t[3].equals("l")) { edLogin(); return; }
+        if (t[3].equals("x")) { pendNav = t[4]; scrape("https://www.turkiye.gov.tr/"); return; }
         if (t[3].equals("e")) { go("e-devlet ara", () -> edSearchScreen(null)); return; }
         switch (t[4]) {
             case "izin": go(t[1], this::izin); break;
@@ -679,14 +892,42 @@ public class MainActivity extends Activity {
         c.addView(e);
         c.addView(btn("ara", true, v -> { String q = e.getText().toString().trim(); if (q.length() > 0) edSearch(q); }));
         add(c);
-        TextView h = tv("örnekler", 12, DIM, true);
-        h.setPadding(dp(4), dp(12), 0, 0);
+        List<String> hs = hist();
+        boolean ex0 = hs.isEmpty();
+        if (ex0) hs = Arrays.asList("ikametgah", "ehliyet", "öğrenci belgesi", "sgk hizmet dökümü", "trafik cezası");
+        TextView h = tv(ex0 ? "örnekler" : "geçmiş", 13, DIM, true);
+        h.setPadding(dp(4), dp(14), 0, dp(2));
         add(h);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        for (final String x : new String[]{"burs", "ehliyet", "öğrenci belgesi", "sgk hizmet dökümü", "yurt"})
-            row.addView(btn(x, false, v -> { e.setText(x); edSearch(x); }));
-        add(row);
+        LinearLayout row = null;
+        for (int i = 0; i < hs.size(); i++) {
+            final String x = hs.get(i);
+            if (i % 2 == 0) { row = new LinearLayout(this); add(row); }
+            TextView b = btn(x, false, v -> { e.setText(x); edSearch(x); });
+            b.setTextSize(13);
+            b.setSingleLine(true);
+            b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            b.setPadding(dp(10), dp(9), dp(10), dp(9));
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, -2, 1);
+            bl.topMargin = dp(6);
+            bl.rightMargin = dp(6);
+            row.addView(b, bl);
+        }
+        if (row != null && row.getChildCount() == 1) { LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, 1, 1); bl.rightMargin = dp(6); row.addView(new View(this), bl); }
+        if (!ex0) add(btn("geçmişi temizle", false, v -> { sp.edit().remove("hist").apply(); go("e-devlet ara", () -> edSearchScreen(null)); }));
+        JSONArray sv = svcTop(6, "");
+        if (sv.length() > 0) {
+            TextView h2 = tv("sık kullanılan", 13, DIM, true);
+            h2.setPadding(dp(4), dp(16), 0, dp(2));
+            add(h2);
+            for (int i = 0; i < sv.length(); i++) {
+                final JSONObject o = sv.optJSONObject(i);
+                LinearLayout c = card();
+                c.setPadding(dp(14), dp(10), dp(14), dp(10));
+                c.addView(row("doc", FG, o.optString("t"), false));
+                c.setOnClickListener(v -> scrape(o.optString("u")));
+                add(c);
+            }
+        }
         resBox = new LinearLayout(this);
         resBox.setOrientation(LinearLayout.VERTICAL);
         list.addView(resBox);
@@ -694,6 +935,7 @@ public class MainActivity extends Activity {
     }
 
     void edSearch(String q) {
+        histAdd(q);
         pendQ = q;
         edMode = false;
         showWeb("https://www.turkiye.gov.tr/", "e-devlet ara");
@@ -762,15 +1004,67 @@ public class MainActivity extends Activity {
 
     // ---------- ayarlar ----------
     void settings() {
-        LinearLayout c = card();
-        c.addView(row("person", FG, sp.getString("n", "—"), true));
-        add(c);
+        TextView h = tv("hesaplar", 13, DIM, true);
+        h.setPadding(dp(4), dp(4), 0, dp(2));
+        add(h);
+        JSONArray ac = accs();
+        String cur = sp.getString("tc", "");
+        for (int i = 0; i < ac.length(); i++) {
+            final JSONObject o = ac.optJSONObject(i);
+            final boolean me = o.optString("tc").equals(cur);
+            LinearLayout c = card();
+            LinearLayout r = row(me ? "ok" : "person", me ? GREEN : FG, o.optString("n").toLowerCase(new Locale("tr")), true);
+            ImageView del = ic("x", DIM, 20);
+            del.setPadding(dp(4), 0, 0, 0);
+            del.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.D).setMessage(o.optString("n") + " kaldırılsın mı?")
+                    .setPositiveButton("kaldır", (d, x) -> accDel(o.optString("tc"))).setNegativeButton("vazgeç", null).show());
+            r.addView(del);
+            c.addView(r);
+            if (!me) c.setOnClickListener(v -> accUse(o));
+            add(c);
+        }
+        add(btn("+ hesap ekle", true, v -> { accSave(); CookieManager.getInstance().removeAllCookies(null); sp.edit().putBoolean("ed", false).apply(); login(); }));
+        TextView h2 = tv("uygulama", 13, DIM, true);
+        h2.setPadding(dp(4), dp(18), 0, dp(2));
+        add(h2);
         add(toggle("bölümler açık başlasın", "open"));
-        add(btn("e-devlet oturumunu temizle", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); toast("temizlendi"); }));
-        add(btn("çıkış yap", false, v -> { logout(true); login(); }));
-        TextView t = tv("TC mini 3.4", 12, DIM, false);
+        add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
+        add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
+        TextView t = tv("TC mini 3.5", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
+    }
+
+    JSONArray accs() { try { return new JSONArray(sp.getString("accs", "[]")); } catch (Exception e) { return new JSONArray(); } }
+
+    void accSave() {
+        String t = sp.getString("t", null), tc = sp.getString("tc", "");
+        if (t == null) return;
+        JSONArray a = accs(), b = new JSONArray();
+        try {
+            for (int i = 0; i < a.length(); i++) if (!a.getJSONObject(i).optString("tc").equals(tc)) b.put(a.get(i));
+            b.put(new JSONObject().put("t", t).put("n", sp.getString("n", "")).put("tc", tc));
+        } catch (Exception e) { }
+        sp.edit().putString("accs", b.toString()).apply();
+    }
+
+    void accUse(JSONObject o) {
+        accSave();
+        sp.edit().putString("t", o.optString("t")).putString("n", o.optString("n")).putString("tc", o.optString("tc")).putBoolean("ed", false).apply();
+        CookieManager.getInstance().removeAllCookies(null);
+        evci = new JSONArray();
+        home();
+        detail(null);
+    }
+
+    void accDel(String tc) {
+        JSONArray a = accs(), b = new JSONArray();
+        for (int i = 0; i < a.length(); i++) if (!a.optJSONObject(i).optString("tc").equals(tc)) b.put(a.opt(i));
+        sp.edit().putString("accs", b.toString()).apply();
+        if (tc.equals(sp.getString("tc", ""))) {
+            logout(true);
+            if (b.length() > 0) accUse(b.optJSONObject(0)); else login();
+        } else go("ayarlar", this::settings);
     }
 
     View toggle(final String label, final String key) {
@@ -899,7 +1193,8 @@ public class MainActivity extends Activity {
                 String t = s(p, "token");
                 if (t == null) { toast("token yok: " + b); login(); return; }
                 String n = s(p, "fullName"), tc = s(p, "identityNumber");
-                sp.edit().putString("t", t).putString("n", n == null ? "" : n).putString("tc", tc == null ? "" : tc).apply();
+                sp.edit().putString("t", t).putString("n", n == null ? "" : n).putString("tc", tc == null ? "" : tc).putBoolean("ed", true).apply();
+                accSave();
                 CookieManager.getInstance().flush();
                 hideWeb();
                 home();
