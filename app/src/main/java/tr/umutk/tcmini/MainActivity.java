@@ -220,7 +220,7 @@ public class MainActivity extends Activity {
     SharedPreferences sp;
     ExecutorService ex = Executors.newFixedThreadPool(3);
     Handler ui = new Handler(Looper.getMainLooper());
-    LinearLayout list, webBox, tilesBox;
+    LinearLayout list, webBox, tilesBox, navHome, navSearch, navProfile;
     TextView titleTv, webTitle;
     ImageView backIv;
     WebView web;
@@ -425,10 +425,6 @@ public class MainActivity extends Activity {
         re.setPadding(dp(10), dp(10), dp(10), dp(10));
         re.setOnClickListener(v -> { if (cur != null) { gen++; clearList(); cur.run(); } else home(); });
         head.addView(re, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        ImageView st = ic("settings", FG, 22);
-        st.setPadding(dp(10), dp(10), dp(10), dp(10));
-        st.setOnClickListener(v -> go("ayarlar", this::settings));
-        head.addView(st, new LinearLayout.LayoutParams(dp(44), dp(44)));
         col.addView(head);
 
         ScrollView sv = new ScrollView(this);
@@ -438,6 +434,24 @@ public class MainActivity extends Activity {
         list.setPadding(dp(14), dp(4), dp(14), dp(20));
         sv.addView(list);
         col.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(0xFF070707);
+        navHome = navTab("home", "ana sayfa", v -> home());
+        navSearch = navTab("search", "ara", v -> go("e-devlet ara", () -> edSearchScreen(null)));
+        navProfile = navTab("person", "profil", v -> go("profil", this::settings));
+        nav.addView(navHome, new LinearLayout.LayoutParams(0, dp(58), 1));
+        nav.addView(navSearch, new LinearLayout.LayoutParams(0, dp(58), 1));
+        nav.addView(navProfile, new LinearLayout.LayoutParams(0, dp(58), 1));
+        View navLine = new View(this);
+        navLine.setBackgroundColor(LINE);
+        LinearLayout navWrap = new LinearLayout(this);
+        navWrap.setOrientation(LinearLayout.VERTICAL);
+        navWrap.addView(navLine, new LinearLayout.LayoutParams(-1, dp(1)));
+        navWrap.addView(nav);
+        col.addView(navWrap);
+        setNav("home");
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
 
         webBox = new LinearLayout(this);
@@ -626,11 +640,35 @@ public class MainActivity extends Activity {
         add(t);
     }
 
+    LinearLayout navTab(String icon, String label, View.OnClickListener l) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        ImageView iv = ic(icon, DIM, 22);
+        t.addView(iv);
+        TextView tv = tv(label, 11, DIM, false);
+        tv.setPadding(0, dp(3), 0, 0);
+        t.addView(tv);
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    void setNav(String which) {
+        for (LinearLayout n : new LinearLayout[]{navHome, navSearch, navProfile}) {
+            boolean on = (n == navHome && which.equals("home")) || (n == navSearch && which.equals("search")) || (n == navProfile && which.equals("profile"));
+            ImageView iv = (ImageView) n.getChildAt(0);
+            TextView t = (TextView) n.getChildAt(1);
+            iv.setColorFilter(on ? FG : DIM);
+            t.setTextColor(on ? FG : DIM);
+        }
+    }
+
     void go(String title, Runnable r) {
         home = false;
         edScreen = false;
         cur = r;
         gen++;
+        setNav(title.equals("e-devlet ara") ? "search" : title.equals("profil") ? "profile" : "");
         titleTv.setText(title);
         backIv.setImageResource(icon("back"));
         backIv.setColorFilter(FG);
@@ -662,6 +700,7 @@ public class MainActivity extends Activity {
     static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
 
     void home() {
+        setNav("home");
         home = true;
         edScreen = false;
         edGen = -1;
@@ -687,36 +726,10 @@ public class MainActivity extends Activity {
         ic.setOnClickListener(v -> open(T[0]));
         list.addView(ic);
         homeIzin(ic, g);
-        LinearLayout sb = new LinearLayout(this);
-        sb.setGravity(Gravity.CENTER_VERTICAL);
-        sb.setPadding(dp(14), 0, dp(14), 0);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(CARD);
-        gd.setCornerRadius(dp(14));
-        gd.setStroke(dp(1), LINE);
-        sb.setBackground(gd);
-        sb.addView(ic("search", DIM, 20));
-        EditText q = new EditText(this);
-        q.setHint("ara…");
-        q.setHintTextColor(DIM);
-        q.setTextColor(FG);
-        q.setTextSize(15);
-        q.setSingleLine(true);
-        q.setBackground(null);
-        q.setPadding(dp(10), dp(12), 0, dp(12));
-        sb.addView(q, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
-        sl.topMargin = dp(10);
-        list.addView(sb, sl);
         tilesBox = new LinearLayout(this);
         tilesBox.setOrientation(LinearLayout.VERTICAL);
         list.addView(tilesBox);
         tiles("");
-        q.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
-            public void onTextChanged(CharSequence a, int b, int c, int d) { tiles(a.toString()); }
-            public void afterTextChanged(Editable e) { }
-        });
     }
 
     void homeIzin(final LinearLayout holder, final int g) {
@@ -1234,7 +1247,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
         add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
-        TextView t = tv("TC mini 4.1", 12, DIM, false);
+        TextView t = tv("TC mini 4.2", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
