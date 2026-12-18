@@ -222,6 +222,7 @@ public class MainActivity extends Activity {
     Handler ui = new Handler(Looper.getMainLooper());
     LinearLayout list, webBox, tilesBox, navHome, navSearch, navProfile;
     TextView titleTv, webTitle;
+    ImageView dbg;
     ImageView backIv;
     WebView web;
     boolean loginMode, home = true;
@@ -476,6 +477,22 @@ public class MainActivity extends Activity {
         wx.setPadding(dp(10), dp(10), dp(10), dp(10));
         wx.setOnClickListener(v -> { if (!loginMode) hideWeb(); });
         wh.addView(wx, new LinearLayout.LayoutParams(dp(52), dp(44)));
+        dbg = ic("doc", AMBER, 20);
+        dbg.setPadding(dp(10), dp(10), dp(10), dp(10));
+        dbg.setVisibility(View.GONE);
+        dbg.setOnClickListener(v -> {
+            WebView t = edVerify ? hid : web;
+            t.evaluateJavascript("(function(){function V(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).display!=='none'}var out=[];[].forEach.call(document.querySelectorAll('button,a,input[type=submit],input[type=button],[onclick],[role=button]'),function(e){if(!V(e))return;var t=(e.innerText||e.value||e.getAttribute('aria-label')||'').trim();out.push(t)});return JSON.stringify({url:location.href,btns:out.slice(0,40),html:document.body.innerHTML.slice(0,6000)})})()", r -> {
+                try {
+                    String j = new org.json.JSONTokener(r).nextValue().toString();
+                    JSONObject o = new JSONObject(j);
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("debug", o.toString(2)));
+                    toast("kopyalandı: " + o.getJSONArray("btns").toString());
+                } catch (Exception e) { toast("alınamadı"); }
+            });
+        });
+        wh.addView(dbg, new LinearLayout.LayoutParams(dp(44), dp(44)));
         webBox.addView(wh);
         prog = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         prog.setMax(100);
@@ -945,11 +962,13 @@ public class MainActivity extends Activity {
         web.setVisibility(View.GONE);
         webBox.setVisibility(View.VISIBLE);
         webTitle.setText("kimlik doğrulama");
+        dbg.setVisibility(View.VISIBLE);
     }
 
     void edUnreveal() {
         if (!edVerify) return;
         edVerify = false;
+        dbg.setVisibility(View.GONE);
         hid.setAlpha(0);
         ((LinearLayout) hid.getParent()).removeView(hid);
         web.setVisibility(View.VISIBLE);
@@ -1247,7 +1266,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
         add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
-        TextView t = tv("TC mini 4.2", 12, DIM, false);
+        TextView t = tv("TC mini 4.3", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
