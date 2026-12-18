@@ -371,14 +371,31 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (webBox.getVisibility() == View.VISIBLE) {
-            if (loginMode) { if (sp.getString("t", null) != null) { loginMode = false; hideWeb(); return; } finish(); return; }
-            if (web.canGoBack() && !edMode) { web.goBack(); return; }
+            if (web.canGoBack()) { web.goBack(); return; }
+            if (loginMode) {
+                if (sp.getString("t", null) != null) { loginMode = false; hideWeb(); } else moveTaskToBack(true);
+                return;
+            }
             edMode = false;
             hideWeb();
             return;
         }
         if (!home) { home(); return; }
         super.onBackPressed();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null && webBox.getVisibility() == View.VISIBLE) {
+            web.onResume();
+            web.resumeTimers();
+            web.evaluateJavascript("(function(){try{window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'))}catch(e){}})()", null);
+        }
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (web != null && webBox.getVisibility() == View.VISIBLE) { web.onResume(); web.resumeTimers(); }
     }
 
     // ---------- ui ----------
@@ -1030,7 +1047,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
         add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
-        TextView t = tv("TC mini 3.5", 12, DIM, false);
+        TextView t = tv("TC mini 3.6", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
