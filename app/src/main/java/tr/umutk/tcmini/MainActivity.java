@@ -1,4 +1,4 @@
-package tr.umutk.bizmini;
+package tr.umutk.tcmini;
 
 import android.app.Activity;
 import android.app.AlertDialog;
