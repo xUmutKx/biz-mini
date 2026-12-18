@@ -324,33 +324,48 @@ public class MainActivity extends Activity {
 
     void http(String url, String m, String b, String authHeader, CB cb) {
         ex.execute(() -> {
-            int code = -1;
-            String out = "";
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setRequestMethod(m);
-                c.setConnectTimeout(20000);
-                c.setReadTimeout(30000);
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                c.setRequestProperty("Accept", "application/json");
-                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) MuzeKart/2.1.4");
-                c.setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9");
-                if (authHeader != null) c.setRequestProperty("Authorization", authHeader);
-                if (b != null) { c.setDoOutput(true); c.getOutputStream().write(b.getBytes("UTF-8")); }
-                code = c.getResponseCode();
-                InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-                if (is != null) {
-                    ByteArrayOutputStream o = new ByteArrayOutputStream();
-                    byte[] buf = new byte[4096];
-                    int n;
-                    while ((n = is.read(buf)) > 0) o.write(buf, 0, n);
-                    out = o.toString("UTF-8");
-                }
-            } catch (Exception e) { out = String.valueOf(e); }
-            final int fc = code;
-            final String fo = out;
+            Object[] rr = httpOnce(url, m, b, authHeader, 0);
+            final int fc = (Integer) rr[0];
+            final String fo = (String) rr[1];
             ui.post(() -> cb.r(fc, fo));
         });
+    }
+
+    // returns {code, body}; redirect-follows manually (keeping method/body) since
+    // HttpURLConnection silently turns POST into GET on 301/302/303 redirects
+    Object[] httpOnce(String url, String m, String b, String authHeader, int depth) {
+        int code = -1;
+        String out = "";
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod(m);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(30000);
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) MuzeKart/2.1.4");
+            c.setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9");
+            if (authHeader != null) c.setRequestProperty("Authorization", authHeader);
+            if (b != null) { c.setDoOutput(true); c.getOutputStream().write(b.getBytes("UTF-8")); }
+            code = c.getResponseCode();
+            if ((code == 301 || code == 302 || code == 307 || code == 308) && depth < 3) {
+                String loc = c.getHeaderField("Location");
+                if (loc != null) {
+                    if (!loc.startsWith("http")) { URL base = new URL(url); loc = new URL(base, loc).toString(); }
+                    return httpOnce(loc, m, b, authHeader, depth + 1);
+                }
+            }
+            InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (is != null) {
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) > 0) o.write(buf, 0, n);
+                out = o.toString("UTF-8");
+            }
+        } catch (Exception e) { out = String.valueOf(e); }
+        return new Object[]{code, out};
     }
 
     // ---------- müzekart ----------
@@ -383,9 +398,6 @@ public class MainActivity extends Activity {
         fc.addView(pw);
         add(fc);
         add(btn("giriş yap", true, v -> mkLogin(em.getText().toString().trim(), pw.getText().toString())));
-        TextView n = tv("not: giriş isteği henüz test edilmedi, hata alırsan ekran görüntüsü at", 12, DIM, false);
-        n.setPadding(dp(4), dp(14), 0, 0);
-        add(n);
     }
 
     void mkLogin(String email, String pass) {
@@ -449,9 +461,6 @@ public class MainActivity extends Activity {
         add(fc);
         add(btn("doğrula", true, v -> mkValidateOtp(tmpTok, code0.getText().toString().trim())));
         add(btn("kodu tekrar gönder", false, v -> mkSendOtp(tmpTok)));
-        TextView n = tv("not: doğrulama isteği henüz test edilmedi, hata alırsan ekran görüntüsü at", 12, DIM, false);
-        n.setPadding(dp(4), dp(14), 0, 0);
-        add(n);
     }
 
     void mkValidateOtp(String tmpTok, String code0) {
