@@ -315,18 +315,25 @@ public class MainActivity extends Activity {
 
     // ---------- http ----------
     void api(String m, String p, String b, boolean auth, CB cb) {
+        http(API + p, m, b, auth ? "Bearer " + sp.getString("t", "") : null, (code, out) -> {
+            if (code == 401 && auth) { logout(false); login(); return; }
+            if (!ok(code)) toast("Hata " + code + ": " + (out.length() > 160 ? out.substring(0, 160) : out));
+            cb.r(code, out);
+        });
+    }
+
+    void http(String url, String m, String b, String authHeader, CB cb) {
         ex.execute(() -> {
             int code = -1;
             String out = "";
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(API + p).openConnection();
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
                 c.setRequestMethod(m);
                 c.setConnectTimeout(20000);
                 c.setReadTimeout(30000);
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 c.setRequestProperty("Accept", "application/json");
-                String t = sp.getString("t", "");
-                if (auth && t.length() > 0) c.setRequestProperty("Authorization", "Bearer " + t);
+                if (authHeader != null) c.setRequestProperty("Authorization", authHeader);
                 if (b != null) { c.setDoOutput(true); c.getOutputStream().write(b.getBytes("UTF-8")); }
                 code = c.getResponseCode();
                 InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
@@ -340,12 +347,129 @@ public class MainActivity extends Activity {
             } catch (Exception e) { out = String.valueOf(e); }
             final int fc = code;
             final String fo = out;
-            ui.post(() -> {
-                if (fc == 401 && auth) { logout(false); login(); return; }
-                if (!ok(fc)) toast("Hata " + fc + ": " + (fo.length() > 160 ? fo.substring(0, 160) : fo));
-                cb.r(fc, fo);
-            });
+            ui.post(() -> cb.r(fc, fo));
         });
+    }
+
+    // ---------- müzekart ----------
+    static final String MK_API = "https://mysapi.muze.gov.tr/api/";
+
+    void mkApi(String m, String p, String b, boolean auth, CB cb) {
+        http(MK_API + p, m, b, auth ? "Bearer " + sp.getString("mkT", "") : null, (code, out) -> {
+            if (code == 401 && auth) { sp.edit().remove("mkT").apply(); toast("müzekart oturumu kapandı"); go("müzekart", this::mkLoginScreen); return; }
+            cb.r(code, out);
+        });
+    }
+
+    boolean mkLoggedIn() { return sp.getString("mkT", "").length() > 0; }
+
+    void mkScreen() {
+        if (mkLoggedIn()) mkCards(); else mkLoginScreen();
+    }
+
+    void mkLoginScreen() {
+        clearList();
+        LinearLayout c = card();
+        c.addView(row("card", FG, "müzekart'a giriş yap", true));
+        add(c);
+        final EditText em = edit("e-posta", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        final EditText pw = edit("şifre", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout fc = card();
+        fc.addView(em);
+        View sp0 = new View(this);
+        fc.addView(sp0, new LinearLayout.LayoutParams(-1, dp(8)));
+        fc.addView(pw);
+        add(fc);
+        add(btn("giriş yap", true, v -> mkLogin(em.getText().toString().trim(), pw.getText().toString())));
+        TextView n = tv("not: giriş isteği henüz test edilmedi, hata alırsan ekran görüntüsü at", 12, DIM, false);
+        n.setPadding(dp(4), dp(14), 0, 0);
+        add(n);
+    }
+
+    void mkLogin(String email, String pass) {
+        loading();
+        try {
+            JSONObject b = new JSONObject().put("email", email).put("password", pass);
+            mkApi("POST", "User/CheckLogin", b.toString(), false, (code, out) -> {
+                try {
+                    JSONObject o = new JSONObject(out);
+                    JSONObject d = o.optJSONObject("data");
+                    String tok = d != null ? d.optString("token", "") : o.optString("token", "");
+                    if (tok.length() > 0) {
+                        sp.edit().putString("mkT", tok).apply();
+                        mkCards();
+                        return;
+                    }
+                    JSONObject mfa = d != null ? d.optJSONObject("mfaVerification") : null;
+                    String msg = d != null ? d.optString("message", d.optString("title", "")) : o.optString("message", "");
+                    clearList();
+                    LinearLayout c = card();
+                    c.addView(row("person", RED, mfa != null ? "iki adımlı doğrulama gerekiyor (henüz desteklenmiyor)" : (msg.length() > 0 ? msg : "giriş başarısız (kod " + code + ")"), false);
+                    add(c);
+                    add(btn("tekrar dene", false, v -> mkLoginScreen()));
+                } catch (Exception e) {
+                    clearList();
+                    empty("beklenmeyen yanıt (kod " + code + "): " + (out.length() > 200 ? out.substring(0, 200) : out));
+                    add(btn("tekrar dene", false, v -> mkLoginScreen()));
+                }
+            });
+        } catch (Exception e) { empty("hata"); }
+    }
+
+    void mkCards() {
+        loading();
+        mkApi("GET", "User/GetPersonCatalogList", null, true, (code, out) -> {
+            clearList();
+            if (!ok(code)) { empty("kartlar alınamadı (kod " + code + ")"); add(btn("çıkış yap", false, v -> { sp.edit().remove("mkT").apply(); mkLoginScreen(); })); return; }
+            try {
+                JSONObject o = new JSONObject(out);
+                JSONArray arr = o.optJSONArray("data");
+                if (arr == null) arr = o.optJSONArray("Data");
+                if (arr == null || arr.length() == 0) { empty("kayıtlı kart bulunamadı"); }
+                else for (int i = 0; i < arr.length(); i++) {
+                    JSONObject it = arr.getJSONObject(i);
+                    String name = it.optString("catalogDesc", it.optString("catalogBriefDesc", "müzekart"));
+                    String serial = it.optString("fullSerialNo", it.optString("serialNo", ""));
+                    String exp = it.optString("expireDate", "");
+                    if (exp.matches("^\\d{4}-\\d\\d-\\d\\d.*")) exp = dmy(exp);
+                    LinearLayout c = card();
+                    c.addView(row("card", FG, name, true));
+                    if (serial.length() > 0) { TextView s1 = tv("seri: " + serial, 13, 0xFFD8D8D8, false); s1.setPadding(dp(28), dp(4), 0, 0); c.addView(s1); }
+                    if (exp.length() > 0) { TextView s2 = tv("geçerlilik: " + exp, 13, 0xFFD8D8D8, false); s2.setPadding(dp(28), dp(2), 0, 0); c.addView(s2); }
+                    final String sn = serial;
+                    if (sn.length() > 0) c.addView(btn("qr göster", false, v -> mkQr(sn)));
+                    add(c);
+                }
+            } catch (Exception e) { empty("kartlar okunamadı"); }
+            add(btn("çıkış yap", false, v -> { sp.edit().remove("mkT").apply(); mkLoginScreen(); }));
+        });
+    }
+
+    void mkQr(String serial) {
+        try {
+            android.graphics.Bitmap bmp = qrBitmap(serial, 260);
+            clearList();
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(bmp);
+            iv.setBackgroundColor(0xFFFFFFFF);
+            iv.setPadding(dp(16), dp(16), dp(16), dp(16));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(260 + 32), dp(260 + 32));
+            lp.topMargin = dp(16);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            list.addView(iv, lp);
+            TextView s = tv(serial, 13, DIM, false);
+            s.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+            sl.topMargin = dp(10);
+            list.addView(s, sl);
+        } catch (Exception e) { empty("qr oluşturulamadı"); }
+    }
+
+    android.graphics.Bitmap qrBitmap(String data, int size) throws Exception {
+        com.google.zxing.common.BitMatrix m = new com.google.zxing.qrcode.QRCodeWriter().encode(data, com.google.zxing.BarcodeFormat.QR_CODE, size, size);
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.RGB_565);
+        for (int x = 0; x < size; x++) for (int y = 0; y < size; y++) bmp.setPixel(x, y, m.get(x, y) ? 0xFF000000 : 0xFFFFFFFF);
+        return bmp;
     }
 
     boolean tokenValid() {
@@ -724,6 +848,7 @@ public class MainActivity extends Activity {
         {"e-devlet", "gelen kutusu", "doc", "x", "gelen kutusu"},
         {"e-devlet", "bilgilerim", "person", "x", "bilgilerim"},
         {"e-devlet", "belgelerim", "doc", "x", "belgelerim"},
+        {"müzekart", "müzekart", "card", "m", ""},
     };
     boolean seeded;
     static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
@@ -875,6 +1000,7 @@ public class MainActivity extends Activity {
         if (t[3].equals("s")) { scrape(t[4]); return; }
         if (t[3].equals("l")) { edLogin(); return; }
         if (t[3].equals("x")) { pendNav = t[4]; scrape("https://www.turkiye.gov.tr/"); return; }
+        if (t[3].equals("m")) { go("müzekart", this::mkScreen); return; }
         if (t[3].equals("e")) { go("e-devlet ara", () -> edSearchScreen(null)); return; }
         switch (t[4]) {
             case "izin": go(t[1], this::izin); break;
