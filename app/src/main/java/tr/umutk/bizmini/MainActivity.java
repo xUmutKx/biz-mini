@@ -243,6 +243,10 @@ public class MainActivity extends Activity {
         re.setPadding(dp(10), dp(10), dp(10), dp(10));
         re.setOnClickListener(v -> { if (cur != null) { gen++; clearList(); cur.run(); } else home(); });
         head.addView(re, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        ImageView st = ic("settings", FG, 22);
+        st.setPadding(dp(10), dp(10), dp(10), dp(10));
+        st.setOnClickListener(v -> go("ayarlar", this::settings));
+        head.addView(st, new LinearLayout.LayoutParams(dp(44), dp(44)));
         ImageView out = ic("logout", RED, 22);
         out.setPadding(dp(10), dp(10), dp(10), dp(10));
         out.setOnClickListener(v -> { logout(true); login(); });
@@ -325,6 +329,7 @@ public class MainActivity extends Activity {
             case "wait": return R.drawable.ic_wait;
             case "fit": return R.drawable.ic_fit;
             case "chev": return R.drawable.ic_chev;
+            case "settings": return R.drawable.ic_settings;
             case "doc": return R.drawable.ic_doc;
             default: return R.drawable.ic_person;
         }
@@ -417,6 +422,9 @@ public class MainActivity extends Activity {
         cur = r;
         gen++;
         titleTv.setText(title);
+        backIv.setImageResource(icon("back"));
+        backIv.setColorFilter(FG);
+        backIv.setPadding(dp(10), dp(10), dp(10), dp(10));
         backIv.setVisibility(View.VISIBLE);
         clearList();
         r.run();
@@ -434,7 +442,9 @@ public class MainActivity extends Activity {
         {"kredi / burs", "burs", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
         {"kredi / burs", "borç", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
         {"e-devlet", "giriş", "person", "l", ""},
+        {"e-devlet", "ara", "search", "e", ""},
     };
+    boolean seeded;
     static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
 
     void home() {
@@ -444,7 +454,11 @@ public class MainActivity extends Activity {
         final int g = gen;
         dt[0] = dt[1] = null;
         titleTv.setText("TC mini");
-        backIv.setVisibility(View.GONE);
+        backIv.setImageResource(R.mipmap.ic_launcher);
+        backIv.clearColorFilter();
+        backIv.setPadding(dp(6), dp(6), dp(6), dp(6));
+        backIv.setVisibility(View.VISIBLE);
+        if (sp.getBoolean("open", false) && !seeded) { seeded = true; for (String[] t : T) OPEN.add(t[0]); }
         clearList();
         String n = sp.getString("n", "");
         if (n.length() > 0) {
@@ -562,7 +576,13 @@ public class MainActivity extends Activity {
             c.setOnClickListener(v -> open(ti));
             rw.addView(c);
         }
-        if (!shown && q.length() == 0) return;
+        if (q.length() > 0) {
+            final String qq = q;
+            LinearLayout c = card();
+            c.addView(row("search", FG, "e-devlet'te ara: " + q, true));
+            c.setOnClickListener(v -> go("e-devlet ara", () -> edSearchScreen(qq)));
+            tilesBox.addView(c);
+        }
     }
 
     String currentQuery() { return ""; }
@@ -570,6 +590,7 @@ public class MainActivity extends Activity {
     void open(String[] t) {
         if (t[3].equals("s")) { go(t[1], () -> scrape(t[4])); return; }
         if (t[3].equals("l")) { edLogin(); return; }
+        if (t[3].equals("e")) { go("e-devlet ara", () -> edSearchScreen(null)); return; }
         switch (t[4]) {
             case "izin": go(t[1], this::izin); break;
             case "adres": go(t[1], this::adres); break;
@@ -589,23 +610,157 @@ public class MainActivity extends Activity {
 
     void scrape(String url) {
         loading();
-        if (hid == null) {
-            hid = new WebView(this);
-            WebSettings ws = hid.getSettings();
-            ws.setJavaScriptEnabled(true);
-            ws.setDomStorageEnabled(true);
-            hid.setAlpha(0);
-            hid.setWebViewClient(new WebViewClient() {
-                @Override public void onPageFinished(WebView v, String u) { CookieManager.getInstance().flush(); scrapeRun(v, u); }
-            });
-            ((FrameLayout) webBox.getParent()).addView(hid, new FrameLayout.LayoutParams(2, 2));
-            hid.setVisibility(View.VISIBLE);
-        }
+        ensureHid();
+        searchGen = -1;
         scrapeGen = gen;
         scrapeStep = 0;
         hid.loadUrl(url);
         final int g = gen;
         ui.postDelayed(() -> { if (scrapeGen == g && g == gen) scrapeRun(hid, hid.getUrl()); }, 12000);
+    }
+
+    void ensureHid() {
+        if (hid != null) return;
+        hid = new WebView(this);
+        WebSettings ws = hid.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        hid.setAlpha(0);
+        hid.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String u) {
+                CookieManager.getInstance().flush();
+                if (searchGen >= 0) searchRun(v, u); else scrapeRun(v, u);
+            }
+        });
+        ((FrameLayout) webBox.getParent()).addView(hid, new FrameLayout.LayoutParams(2, 2));
+    }
+
+    // ---- e-devlet arama (giriş gerekmez): arkada ara, önde native listele ----
+    int searchGen = -1, searchStep = 0;
+    String searchQ = "";
+    java.util.HashSet<String> base = new java.util.HashSet<>();
+    LinearLayout resBox;
+    static final String COLLECT = "(function(){var r=[],s={};[].slice.call(document.querySelectorAll('a[href]')).forEach(function(a){"
+            + "var t=(a.innerText||'').trim().replace(/\\s+/g,' '),h=a.href;if(t.length>3&&t.length<140&&h.indexOf('turkiye.gov.tr/')>0&&h.indexOf('#')<0&&!/giris|javascript|mailto/i.test(h)&&!s[h]){s[h]=1;r.push([t,h])}});"
+            + "return JSON.stringify(r.slice(0,150))})()";
+    static final String FILL = "(function(q){var i=document.querySelector('input[type=search],input[name=q],input[name=aranan],input[id*=search],input[placeholder*=yard]');"
+            + "if(!i)return 'NOINPUT';i.focus();i.value=q;i.dispatchEvent(new Event('input',{bubbles:true}));var f=i.form;"
+            + "if(f){if(f.requestSubmit)f.requestSubmit();else f.submit();return 'SUB'}"
+            + "['keydown','keypress','keyup'].forEach(function(k){i.dispatchEvent(new KeyboardEvent(k,{key:'Enter',keyCode:13,which:13,bubbles:true}))});return 'KEY'})(";
+
+    void edSearchScreen(final String q0) {
+        clearList();
+        final EditText e = edit("e-devlet'te ara", InputType.TYPE_CLASS_TEXT);
+        if (q0 != null) e.setText(q0);
+        LinearLayout c = card();
+        c.addView(e);
+        c.addView(btn("ara", true, v -> { String q = e.getText().toString().trim(); if (q.length() > 0) edSearch(q); }));
+        add(c);
+        TextView h = tv("örnekler", 12, DIM, true);
+        h.setPadding(dp(4), dp(12), 0, 0);
+        add(h);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        for (final String x : new String[]{"burs", "ehliyet", "öğrenci belgesi", "sgk hizmet dökümü", "yurt"})
+            row.addView(btn(x, false, v -> { e.setText(x); edSearch(x); }));
+        add(row);
+        resBox = new LinearLayout(this);
+        resBox.setOrientation(LinearLayout.VERTICAL);
+        list.addView(resBox);
+        if (q0 != null) edSearch(q0);
+    }
+
+    void edSearch(String q) {
+        if (resBox == null) return;
+        resBox.removeAllViews();
+        TextView l = tv("aranıyor…", 14, DIM, false);
+        l.setPadding(dp(4), dp(14), 0, 0);
+        resBox.addView(l);
+        ensureHid();
+        scrapeGen = -1;
+        searchGen = gen;
+        searchStep = 0;
+        searchQ = q;
+        base.clear();
+        final int g = gen;
+        hid.loadUrl("https://www.turkiye.gov.tr/");
+        ui.postDelayed(() -> { if (searchGen == g && g == gen && searchStep == 1) searchCollect(hid, g); }, 9000);
+        ui.postDelayed(() -> { if (searchGen == g && g == gen && searchStep < 2) { searchGen = -1; searchShow(null); } }, 25000);
+    }
+
+    void searchRun(final WebView v, String u) {
+        final int g = searchGen;
+        if (g < 0 || g != gen || u == null || u.startsWith("about:")) return;
+        if (searchStep == 0) {
+            searchStep = 1;
+            v.evaluateJavascript(COLLECT, r -> {
+                if (g != searchGen) return;
+                for (String[] x : links(r)) base.add(x[1]);
+                v.evaluateJavascript(FILL + JSONObject.quote(searchQ) + ")", r2 -> {
+                    if (g == searchGen && r2 != null && r2.contains("NOINPUT")) v.loadUrl("https://www.turkiye.gov.tr/arama?q=" + Uri.encode(searchQ));
+                });
+            });
+        } else if (searchStep == 1) {
+            searchCollect(v, g);
+        }
+    }
+
+    void searchCollect(WebView v, final int g) {
+        searchStep = 2;
+        v.evaluateJavascript(COLLECT, r -> {
+            if (g != searchGen || g != gen) return;
+            searchGen = -1;
+            List<String[]> out = new ArrayList<>();
+            for (String[] x : links(r)) if (!base.contains(x[1])) out.add(x);
+            searchShow(out);
+        });
+    }
+
+    List<String[]> links(String r) {
+        List<String[]> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(String.valueOf(new JSONTokener(r).nextValue()));
+            for (int i = 0; i < a.length(); i++) out.add(new String[]{a.getJSONArray(i).getString(0), a.getJSONArray(i).getString(1)});
+        } catch (Exception e) { }
+        return out;
+    }
+
+    void searchShow(List<String[]> out) {
+        if (resBox == null) return;
+        resBox.removeAllViews();
+        if (out == null || out.isEmpty()) {
+            TextView t = tv("sonuç alınamadı", 14, DIM, false);
+            t.setPadding(dp(4), dp(14), 0, 0);
+            resBox.addView(t);
+            return;
+        }
+        for (final String[] x : out) {
+            LinearLayout c = card();
+            c.addView(row("doc", FG, x[0], true));
+            c.setOnClickListener(v -> go(x[0], () -> scrape(x[1])));
+            resBox.addView(c);
+        }
+    }
+
+    // ---------- ayarlar ----------
+    void settings() {
+        LinearLayout c = card();
+        c.addView(row("person", FG, sp.getString("n", "—"), true));
+        add(c);
+        add(toggle("bölümler açık başlasın", "open"));
+        add(btn("e-devlet oturumunu temizle", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); toast("temizlendi"); }));
+        add(btn("çıkış yap", false, v -> { logout(true); login(); }));
+        TextView t = tv("TC mini 3.2", 12, DIM, false);
+        t.setPadding(dp(4), dp(16), 0, 0);
+        add(t);
+    }
+
+    View toggle(final String label, final String key) {
+        boolean on = sp.getBoolean(key, false);
+        LinearLayout c = card();
+        c.addView(row(on ? "ok" : "x", on ? GREEN : DIM, label, true));
+        c.setOnClickListener(v -> { sp.edit().putBoolean(key, !sp.getBoolean(key, false)).apply(); seeded = false; if (!sp.getBoolean(key, false)) OPEN.clear(); go("ayarlar", this::settings); });
+        return c;
     }
 
     void scrapeRun(WebView v, String u) {
