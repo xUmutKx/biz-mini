@@ -57,6 +57,12 @@ public class MainActivity extends Activity {
             + "s.textContent='html{background:#fff!important;filter:invert(1) hue-rotate(180deg)!important}"
             + "img,video,picture,canvas{filter:invert(1) hue-rotate(180deg)!important}';document.documentElement.appendChild(s);})()";
 
+    static final String CLEAN = "(function(){if(location.host.indexOf('turkiye.gov.tr')<0||document.getElementById('bzc'))return;var s=document.createElement('style');s.id='bzc';"
+            + "s.textContent='#skipLinks,.skipLinks,footer,#footer,.footer,#pageFooter,.pageFooter,.breadcrumb,#breadcrumb,.breadcrumbs,.share,.socialShare,.shareBox,.rating,.ratingArea,.serviceRating,#feedback,.cookieBar,.kvkk{display:none!important}"
+            + "body{background:#fff!important;-webkit-text-size-adjust:100%!important}';document.documentElement.appendChild(s);"
+            + "if(!document.querySelector('meta[name=viewport]')){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';document.head&&document.head.appendChild(m)}})()";
+    String pendQ;
+
     interface CB { void r(int code, String body); }
 
     SharedPreferences sp;
@@ -272,8 +278,18 @@ public class MainActivity extends Activity {
         wb.setPadding(dp(18), dp(12), dp(12), dp(12));
         wb.setOnClickListener(v -> { if (loginMode) finish(); else hideWeb(); });
         wh.addView(wb, new LinearLayout.LayoutParams(dp(60), dp(48)));
-        webTitle = tv("", 14, DIM, false);
-        wh.addView(webTitle);
+        webTitle = tv("", 16, FG, true);
+        webTitle.setSingleLine(true);
+        webTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        wh.addView(webTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView wr = ic("refresh", FG, 22);
+        wr.setPadding(dp(10), dp(10), dp(10), dp(10));
+        wr.setOnClickListener(v -> web.reload());
+        wh.addView(wr, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        ImageView wx = ic("home", FG, 22);
+        wx.setPadding(dp(10), dp(10), dp(10), dp(10));
+        wx.setOnClickListener(v -> { if (!loginMode) hideWeb(); });
+        wh.addView(wx, new LinearLayout.LayoutParams(dp(52), dp(44)));
         webBox.addView(wh);
         web = new WebView(this);
         WebSettings ws = web.getSettings();
@@ -287,10 +303,13 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(BG);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return cap(r.getUrl().toString()); }
-            @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap bm) { if (!cap(u)) v.evaluateJavascript(DARK, null); }
+            @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap bm) { if (!cap(u)) { v.evaluateJavascript(DARK, null); v.evaluateJavascript(CLEAN, null); } }
             @Override public void onPageFinished(WebView v, String u) {
                 CookieManager.getInstance().flush();
-                if (!u.startsWith("about:")) v.evaluateJavascript(DARK, null);
+                if (!u.startsWith("about:")) { v.evaluateJavascript(DARK, null); v.evaluateJavascript(CLEAN, null); }
+                if (pendQ != null && u.contains("www.turkiye.gov.tr")) { final String q = pendQ; pendQ = null; v.evaluateJavascript(FILL + JSONObject.quote(q) + ")", r -> { if (r != null && r.contains("NOINPUT")) v.loadUrl("https://www.turkiye.gov.tr/arama?aranan=" + Uri.encode(q)); }); }
+                String tt = v.getTitle();
+                if (!loginMode && !edMode && tt != null && tt.length() > 0 && !tt.startsWith("http")) webTitle.setText(tt.replace(" | turkiye.gov.tr", "").replace("e-Devlet Kapısı", "e-devlet").trim());
                 if (edMode && u.startsWith("https://www.turkiye.gov.tr") && !u.contains("giris")) { edMode = false; hideWeb(); toast("e-devlet girişi tamam"); }
             }
         });
@@ -443,6 +462,9 @@ public class MainActivity extends Activity {
         {"kredi / burs", "borç", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
         {"e-devlet", "giriş", "person", "l", ""},
         {"e-devlet", "ara", "search", "e", ""},
+        {"e-devlet", "ana sayfa", "home", "s", "https://www.turkiye.gov.tr/"},
+        {"e-devlet", "gelen kutusu", "doc", "s", "https://www.turkiye.gov.tr/mesajlar"},
+        {"e-devlet", "bilgilerim", "person", "s", "https://www.turkiye.gov.tr/bilgilerim"},
     };
     boolean seeded;
     static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
@@ -588,7 +610,7 @@ public class MainActivity extends Activity {
     String currentQuery() { return ""; }
 
     void open(String[] t) {
-        if (t[3].equals("s")) { go(t[1], () -> scrape(t[4])); return; }
+        if (t[3].equals("s")) { scrape(t[4]); return; }
         if (t[3].equals("l")) { edLogin(); return; }
         if (t[3].equals("e")) { go("e-devlet ara", () -> edSearchScreen(null)); return; }
         switch (t[4]) {
@@ -607,6 +629,11 @@ public class MainActivity extends Activity {
     static final String JS = "(function(){var b=[].slice.call(document.querySelectorAll('input[type=submit],button,a.btn')).filter(function(x){return /devam|sorgula/i.test(x.value||x.innerText||'')})[0];if(b&&!window.__bz){window.__bz=1;b.click();return 'CLICK'}var SK=/^(script|style|noscript|nav|header|footer|aside|select|option|svg|iframe)$/i,CL=/(^|[\\s_-])(nav|menu|footer|header|skip|breadcrumb|share|rating|puan|sidebar|cookie|kvkk|accessib|searchBox|aramaKutusu|social|userInfo|favori)/i;function sk(e){if(SK.test(e.tagName))return 1;var c=(e.className&&e.className.baseVal===undefined?e.className:'')+' '+(e.id||'');if(CL.test(c))return 1;var cs=getComputedStyle(e);return cs.display==='none'||cs.visibility==='hidden'}function T(e){return (e.innerText||'').replace(/\\s+/g,' ').trim()}function P(e){var w=document.createTreeWalker(e,4),n,r=[];while(n=w.nextNode()){var x=n.nodeValue.replace(/\\s+/g,' ').trim();if(x)r.push(x)}return r.join(' · ')}var out=[],BL=/^(div|p|ul|ol|li|table|h[1-6]|form|section|article|fieldset|dl|dt|dd|main|tr)$/i;function W(e){if(sk(e))return;var g=e.tagName.toLowerCase();if(g==='table'){[].slice.call(e.rows).forEach(function(r){var c=[].slice.call(r.cells).map(T).filter(Boolean);if(c.length)out.push([r.querySelector('th')&&!r.querySelector('td')?'H':'r',c.join(' · ')])});return}if(/^h[1-6]$/.test(g)){var h=T(e);if(h)out.push(['h',h]);return}if(g==='a'&&e.href&&/^http/.test(e.href)&&e.href.indexOf('#')<0&&!/javascript/.test(e.href)){var a=P(e);if(a)out.push(['l',a,e.href]);return}if(g==='button'||(g==='input'&&/submit|button/.test(e.type))){var b=T(e)||e.value;if(b&&b.length<40)out.push(['b',b]);return}var kids=[].slice.call(e.children),hb=kids.some(function(k){return BL.test(k.tagName)||k.tagName==='A'&&k.children.length||k.tagName==='TABLE'});if(!hb){var t=T(e);if(t)out.push(['p',t]);var an=e.querySelectorAll('a[href]');if(an.length&&an.length<4)[].slice.call(an).forEach(function(a){if(a.href&&/^http/.test(a.href)&&a.href.indexOf('#')<0)out.push(['l',T(a),a.href])});return}for(var n=e.firstChild;n;n=n.nextSibling){if(n.nodeType===3){var x=n.nodeValue.replace(/\\s+/g,' ').trim();if(x)out.push(['p',x])}else if(n.nodeType===1)W(n)}}var root=document.querySelector('#contentStart,main,#mainContent,.mainContent,.contentWrapper,#content')||document.body;W(root);var seen={};out=out.filter(function(o){var k=o[0]+o[1];if(seen[k])return 0;seen[k]=1;return 1});return JSON.stringify(out.slice(0,200))})()";
 
     void scrape(String url) {
+        edMode = false;
+        showWeb(url, "e-devlet");
+    }
+
+    void scrapeOld(String url) {
         loading();
         ensureHid();
         searchGen = -1;
@@ -667,21 +694,9 @@ public class MainActivity extends Activity {
     }
 
     void edSearch(String q) {
-        if (resBox == null) return;
-        resBox.removeAllViews();
-        TextView l = tv("aranıyor…", 14, DIM, false);
-        l.setPadding(dp(4), dp(14), 0, 0);
-        resBox.addView(l);
-        ensureHid();
-        scrapeGen = -1;
-        searchGen = gen;
-        searchStep = 0;
-        searchQ = q;
-        base.clear();
-        final int g = gen;
-        hid.loadUrl("https://www.turkiye.gov.tr/");
-        ui.postDelayed(() -> { if (searchGen == g && g == gen && searchStep == 1) searchCollect(hid, g); }, 9000);
-        ui.postDelayed(() -> { if (searchGen == g && g == gen && searchStep < 2) { searchGen = -1; searchShow(null); } }, 25000);
+        pendQ = q;
+        edMode = false;
+        showWeb("https://www.turkiye.gov.tr/", "e-devlet ara");
     }
 
     void searchRun(final WebView v, String u) {
@@ -740,7 +755,7 @@ public class MainActivity extends Activity {
                 sub.setPadding(dp(30), 0, 0, 0);
                 c.addView(sub);
             }
-            c.setOnClickListener(v -> go(ttl, () -> scrape(x[1])));
+            c.setOnClickListener(v -> scrape(x[1]));
             resBox.addView(c);
         }
     }
@@ -753,7 +768,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu temizle", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); toast("temizlendi"); }));
         add(btn("çıkış yap", false, v -> { logout(true); login(); }));
-        TextView t = tv("TC mini 3.3", 12, DIM, false);
+        TextView t = tv("TC mini 3.4", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
@@ -812,7 +827,7 @@ public class MainActivity extends Activity {
                         lc.addView(sub);
                     }
                     final String ttl = p[p.length - 1];
-                    lc.setOnClickListener(v -> go(ttl, () -> scrape(href)));
+                    lc.setOnClickListener(v -> scrape(href));
                     add(lc);
                     n++;
                     continue;
