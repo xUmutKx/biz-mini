@@ -452,6 +452,11 @@ public class MainActivity extends Activity {
         navWrap.addView(navLine, new LinearLayout.LayoutParams(-1, dp(1)));
         navWrap.addView(nav);
         col.addView(navWrap);
+        col.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bot = Build.VERSION.SDK_INT >= 28 ? insets.getSystemWindowInsetBottom() : 0;
+            navWrap.setPadding(0, 0, 0, Math.max(bot, 0));
+            return insets;
+        });
         setNav("home");
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
 
@@ -801,20 +806,20 @@ public class MainActivity extends Activity {
             }
             shown = true;
             if (q.length() == 0 && !OPEN.contains(t[0])) continue;
-            if (rw == null || rw.getChildCount() == 4) {
+            if (rw == null || rw.getChildCount() == 3) {
                 rw = new LinearLayout(this);
                 tilesBox.addView(rw);
             }
             final String[] ti = t;
             LinearLayout c = card();
-            c.setPadding(dp(4), dp(10), dp(4), dp(9));
+            c.setPadding(dp(6), dp(13), dp(6), dp(12));
             c.setGravity(Gravity.CENTER_HORIZONTAL);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.topMargin = dp(6);
             lp.rightMargin = dp(6);
             c.setLayoutParams(lp);
-            c.addView(ic(t[2], FG, 20));
-            TextView l = tv(t[1], 11, 0xFFDDDDDD, true);
+            c.addView(ic(t[2], FG, 24));
+            TextView l = tv(t[1], 12, 0xFFEAEAEA, true);
             l.setSingleLine(true);
             l.setEllipsize(android.text.TextUtils.TruncateAt.END);
             l.setGravity(Gravity.CENTER);
@@ -823,7 +828,7 @@ public class MainActivity extends Activity {
             c.setOnClickListener(v -> open(ti));
             rw.addView(c);
         }
-        if (rw != null) while (rw.getChildCount() < 4) { View sp0 = new View(this); LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, 1, 1); lp0.rightMargin = dp(6); rw.addView(sp0, lp0); }
+        if (rw != null) while (rw.getChildCount() < 3) { View sp0 = new View(this); LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, 1, 1); lp0.rightMargin = dp(6); rw.addView(sp0, lp0); }
         JSONArray sv = svcTop(q.length() > 0 ? 8 : 5, q);
         if (sv.length() > 0) {
             TextView h = tv(q.length() > 0 ? "hizmetler" : "sık kullanılan", 13, DIM, true);
@@ -1027,7 +1032,7 @@ public class MainActivity extends Activity {
             });
             return;
         }
-        ui.postDelayed(() -> { if (seq == edNav) edExtract(false); }, 700);
+        ui.postDelayed(() -> { if (seq == edNav) edExtract(false); }, 1400);
     }
 
     void edExtract(final boolean keep) {
@@ -1039,7 +1044,9 @@ public class MainActivity extends Activity {
             if (g != edGen || g != gen) return;
             JSONArray a = null;
             try { a = new JSONArray(String.valueOf(new JSONTokener(r).nextValue())); } catch (Exception e) { }
-            if ((a == null || a.length() == 0) && edTry++ < 3) { ui.postDelayed(() -> edExtract(keep), 1200); return; }
+            int linkN = 0;
+            if (a != null) for (int i = 0; i < a.length(); i++) { try { if (a.getJSONArray(i).getString(0).equals("l")) linkN++; } catch (Exception e) { } }
+            if ((a == null || a.length() == 0 || linkN == 0) && edTry++ < 5) { ui.postDelayed(() -> edExtract(keep), 1200); return; }
             edRender(a, hid.getUrl(), hid.getTitle());
             if (sv != null) sv.post(() -> sv.scrollTo(0, y));
         });
@@ -1266,7 +1273,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
         add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
-        TextView t = tv("TC mini 4.3", 12, DIM, false);
+        TextView t = tv("TC mini 4.4", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }

@@ -10,8 +10,8 @@ android {
         applicationId 'tr.umutk.tcmini'
         minSdk 21
         targetSdk 34
-        versionCode 13
-        versionName "4.3"
+        versionCode 14
+        versionName "4.4"
     }
 
     signingConfigs {
