@@ -283,9 +283,10 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(BG);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return cap(r.getUrl().toString()); }
-            @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap bm) { cap(u); }
+            @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap bm) { if (!cap(u)) v.evaluateJavascript(DARK, null); }
             @Override public void onPageFinished(WebView v, String u) {
                 CookieManager.getInstance().flush();
+                if (!u.startsWith("about:")) v.evaluateJavascript(DARK, null);
                 if (edMode && u.startsWith("https://www.turkiye.gov.tr") && !u.contains("giris")) { edMode = false; hideWeb(); toast("e-devlet girişi tamam"); }
             }
         });
@@ -348,6 +349,15 @@ public class MainActivity extends Activity {
         if (!primary) g.setStroke(dp(1), LINE);
         t.setBackground(g);
         t.setOnClickListener(l);
+        String ik = s.startsWith("+") ? "add" : s.contains("iptal") || s.contains("boz") ? "x" : s.equals("sil") ? "delete"
+                : s.equals("gönder") || s.equals("kaydet") ? "ok" : s.equals("vazgeç") ? "back" : s.contains("adres") ? "place" : s.contains("tarih") ? "event" : null;
+        if (ik != null) {
+            android.graphics.drawable.Drawable d = getResources().getDrawable(icon(ik)).mutate();
+            d.setTint(primary ? BG : FG);
+            d.setBounds(0, 0, dp(18), dp(18));
+            t.setCompoundDrawables(d, null, null, null);
+            t.setCompoundDrawablePadding(dp(8));
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
         t.setLayoutParams(lp);
@@ -415,15 +425,15 @@ public class MainActivity extends Activity {
     // ---------- ana sayfa ----------
     // {bölüm, başlık, ikon, tür(n=native, s=e-devlet metin, l=e-devlet giriş), hedef}
     static final String[][] T = {
-        {"yurt işlemleri", "yurt izin", "event", "n", "izin"},
+        {"yurt işlemleri", "izin", "event", "n", "izin"},
         {"yurt işlemleri", "evci adresi", "place", "n", "adres"},
-        {"yurt işlemleri", "yurt nakil", "swap", "n", "nakil"},
+        {"yurt işlemleri", "nakil", "swap", "n", "nakil"},
         {"yurt işlemleri", "kayıt silme", "delete", "n", "kayit"},
-        {"yurt işlemleri", "talep / şikayet", "feedback", "n", "talep"},
-        {"yurt işlemleri", "etkinliklerim", "star", "n", "etkinlik"},
-        {"kredi / burs", "burs yattı mı?", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
-        {"kredi / burs", "borç sorgulama", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
-        {"e-devlet", "e-devlet giriş", "person", "l", ""},
+        {"yurt işlemleri", "talep", "feedback", "n", "talep"},
+        {"yurt işlemleri", "etkinlik", "star", "n", "etkinlik"},
+        {"kredi / burs", "burs", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
+        {"kredi / burs", "borç", "card", "s", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
+        {"e-devlet", "giriş", "person", "l", ""},
     };
     static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
 
@@ -516,7 +526,11 @@ public class MainActivity extends Activity {
                 LinearLayout h = new LinearLayout(this);
                 h.setGravity(Gravity.CENTER_VERTICAL);
                 h.setPadding(dp(4), dp(16), dp(4), dp(4));
-                h.addView(tv(sec, 13, DIM, true), new LinearLayout.LayoutParams(0, -2, 1));
+                ImageView si = ic(sec.startsWith("yurt") ? "home" : sec.startsWith("kredi") ? "card" : "person", DIM, 18);
+                h.addView(si);
+                TextView stv = tv(sec, 13, DIM, true);
+                stv.setPadding(dp(8), 0, 0, 0);
+                h.addView(stv, new LinearLayout.LayoutParams(0, -2, 1));
                 ImageView ch = ic("chev", DIM, 20);
                 ch.setRotation(op || q.length() > 0 ? 90 : 0);
                 h.addView(ch);
@@ -540,6 +554,8 @@ public class MainActivity extends Activity {
             c.setLayoutParams(lp);
             c.addView(ic(t[2], FG, 22));
             TextView l = tv(t[1], 12, FG, true);
+            l.setSingleLine(true);
+            l.setEllipsize(android.text.TextUtils.TruncateAt.END);
             l.setGravity(Gravity.CENTER);
             l.setPadding(0, dp(8), 0, 0);
             c.addView(l);
@@ -547,13 +563,6 @@ public class MainActivity extends Activity {
             rw.addView(c);
         }
         if (!shown && q.length() == 0) return;
-        if (q.length() > 0) {
-            final String qq = q;
-            LinearLayout c = card();
-            c.addView(row("search", FG, "e-devlet'te ara: " + q, true));
-            c.setOnClickListener(v -> showWeb("https://www.turkiye.gov.tr/arama?q=" + Uri.encode(qq), "e-devlet arama"));
-            tilesBox.addView(c);
-        }
     }
 
     String currentQuery() { return ""; }
