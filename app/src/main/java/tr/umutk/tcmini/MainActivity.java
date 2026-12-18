@@ -834,7 +834,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    WebView hid;
     int scrapeGen = -1, scrapeStep = 0;
 
 
