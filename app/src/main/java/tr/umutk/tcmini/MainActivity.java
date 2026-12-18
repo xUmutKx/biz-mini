@@ -834,7 +834,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- e-devlet: arkada oku, önde native göster ----------
     WebView hid;
     int scrapeGen = -1, scrapeStep = 0;
 
