@@ -665,13 +665,20 @@ public class MainActivity extends Activity {
     LinearLayout navTab(String icon, String label, View.OnClickListener l) {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.setGravity(Gravity.CENTER);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
         ImageView iv = ic(icon, DIM, 22);
-        t.addView(iv);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(22), dp(22));
+        ip.gravity = Gravity.CENTER_HORIZONTAL;
+        t.addView(iv, ip);
         TextView tv = tv(label, 11, DIM, false);
-        tv.setPadding(0, dp(3), 0, 0);
-        t.addView(tv);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.topMargin = dp(3);
+        tp.gravity = Gravity.CENTER_HORIZONTAL;
+        t.addView(tv, tp);
         t.setOnClickListener(l);
+        t.setGravity(Gravity.CENTER);
         return t;
     }
 
@@ -1273,7 +1280,7 @@ public class MainActivity extends Activity {
         add(toggle("bölümler açık başlasın", "open"));
         add(btn("e-devlet oturumunu kapat", false, v -> { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); sp.edit().putBoolean("ed", false).apply(); toast("kapatıldı"); }));
         add(btn("geçmişi ve sık kullanılanları sil", false, v -> { sp.edit().remove("hist").remove("svc").apply(); toast("silindi"); }));
-        TextView t = tv("TC mini 4.4", 12, DIM, false);
+        TextView t = tv("TC mini 4.5", 12, DIM, false);
         t.setPadding(dp(4), dp(16), 0, 0);
         add(t);
     }
