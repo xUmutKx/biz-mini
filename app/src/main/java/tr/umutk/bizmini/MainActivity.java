@@ -8,11 +8,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -21,6 +22,7 @@ import android.webkit.WebViewClient;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -37,52 +39,65 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     static final String API = "https://gsbbizapi.gsb.gov.tr";
-    static final int BG = 0xFF000000, FG = 0xFFFFFFFF, DIM = 0xFF8A8A8A, CARD = 0xFF101010, LINE = 0xFF272727, RED = 0xFFFF5A5A;
+    static final int BG = 0xFF000000, FG = 0xFFFFFFFF, DIM = 0xFF8A8A8A, CARD = 0xFF0E0E0E, LINE = 0xFF242424,
+            RED = 0xFFFF5A5A, GREEN = 0xFF4ADE80, AMBER = 0xFFFBBF24;
+    static final String DARK = "(function(){if(document.getElementById('bzd'))return;var s=document.createElement('style');s.id='bzd';"
+            + "s.textContent='html{background:#fff!important;filter:invert(1) hue-rotate(180deg)!important}"
+            + "img,video,picture,canvas{filter:invert(1) hue-rotate(180deg)!important}';document.documentElement.appendChild(s);})()";
 
     interface CB { void r(int code, String body); }
 
     SharedPreferences sp;
     ExecutorService ex = Executors.newFixedThreadPool(3);
     Handler ui = new Handler(Looper.getMainLooper());
-    LinearLayout list, tabs, webBox;
-    TextView who, webTitle;
+    LinearLayout list, webBox, tilesBox;
+    TextView titleTv, webTitle;
+    ImageView backIv;
     WebView web;
-    int tab = 0;
-    boolean loginMode;
+    boolean loginMode, home = true;
+    Runnable cur;
+    int gen = 0, anim = 0;
     JSONArray evci = new JSONArray();
-    TextView[] tabViews = new TextView[4];
+    Calendar[] dt = {null, null};
 
     // ---------- util ----------
     int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + .5f); }
     void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     boolean ok(int c) { return c >= 200 && c < 300; }
-
     Object parse(String s) { try { return new JSONTokener(s).nextValue(); } catch (Exception e) { return null; } }
 
     String find(Object o, String key, int d) {
-        if (d > 4) return null;
-        if (o instanceof JSONObject) {
-            JSONObject j = (JSONObject) o;
-            for (Iterator<String> i = j.keys(); i.hasNext(); ) {
-                String k = i.next();
-                Object v = j.opt(k);
-                if (k.equalsIgnoreCase(key) && v != null && !(v instanceof JSONObject) && !(v instanceof JSONArray) && !JSONObject.NULL.equals(v)) return String.valueOf(v);
-            }
-            for (Iterator<String> i = j.keys(); i.hasNext(); ) {
-                String r = find(j.opt(i.next()), key, d + 1);
-                if (r != null) return r;
-            }
+        if (d > 4 || !(o instanceof JSONObject)) return null;
+        JSONObject j = (JSONObject) o;
+        for (Iterator<String> i = j.keys(); i.hasNext(); ) {
+            String k = i.next();
+            Object v = j.opt(k);
+            if (k.equalsIgnoreCase(key) && v != null && !(v instanceof JSONObject) && !(v instanceof JSONArray) && !JSONObject.NULL.equals(v)) return String.valueOf(v);
+        }
+        for (Iterator<String> i = j.keys(); i.hasNext(); ) {
+            String r = find(j.opt(i.next()), key, d + 1);
+            if (r != null) return r;
         }
         return null;
+    }
+
+    String s(Object o, String k) { return find(o, k, 0); }
+
+    int num(Object o, String k) {
+        String v = s(o, k);
+        try { return (int) Double.parseDouble(v); } catch (Exception e) { return -1; }
     }
 
     JSONArray arr(Object o, int d) {
@@ -113,28 +128,30 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    String pv(Object v) {
-        String s = String.valueOf(v);
-        if (s.matches("^\\d{4}-\\d\\d-\\d\\d(T.*)?$")) {
-            String d = s.substring(8, 10) + "." + s.substring(5, 7) + "." + s.substring(0, 4);
-            if (s.length() >= 16 && !s.substring(11, 16).equals("00:00")) d += " " + s.substring(11, 16);
-            return d;
-        }
-        return s;
+    String dmy(String s) {
+        if (s == null || !s.matches("^\\d{4}-\\d\\d-\\d\\d.*")) return s == null ? "" : s;
+        return s.substring(8, 10) + "." + s.substring(5, 7) + "." + s.substring(0, 4);
     }
 
-    void scalars(Object o, StringBuilder sb, int d) {
-        if (!(o instanceof JSONObject) || d > 2) return;
+    List<String[]> fields(Object o) {
+        List<String[]> out = new ArrayList<>();
+        if (!(o instanceof JSONObject)) return out;
         JSONObject j = (JSONObject) o;
         for (Iterator<String> i = j.keys(); i.hasNext(); ) {
             String k = i.next();
             Object v = j.opt(k);
             if (v == null || JSONObject.NULL.equals(v) || v instanceof JSONArray) continue;
-            if (v instanceof JSONObject) { scalars(v, sb, d + 1); continue; }
-            String s = String.valueOf(v);
-            if (s.length() == 0) continue;
-            sb.append(k).append(": ").append(pv(v)).append('\n');
+            if (v instanceof JSONObject) { out.addAll(fields(v)); continue; }
+            String t = String.valueOf(v).trim();
+            String kl = k.toLowerCase();
+            if (t.length() == 0 || t.equals("0") || t.equals("0.0") || t.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}$")) continue;
+            if (kl.equals("id") || kl.endsWith("id") || kl.endsWith("pk") || kl.contains("kod") || kl.contains("silindi") || kl.contains("kullanici")
+                    || kl.contains("donem") || kl.contains("batch") || kl.contains("zaman") || kl.contains("resulttype") || kl.contains("success")
+                    || kl.contains("ip") && kl.length() < 8) continue;
+            if (t.matches("^\\d{4}-\\d\\d-\\d\\d.*")) t = dmy(t);
+            out.add(new String[]{k, t});
         }
+        return out;
     }
 
     // ---------- http ----------
@@ -183,22 +200,23 @@ public class MainActivity extends Activity {
     }
 
     // ---------- lifecycle ----------
-    @Override protected void onCreate(Bundle s) {
-        super.onCreate(s);
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
         sp = getSharedPreferences("b", 0);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         buildUi();
-        if (tokenValid()) select(0); else login();
+        if (tokenValid()) { home(); detail(null); } else login();
     }
 
     @Override public void onBackPressed() {
         if (webBox.getVisibility() == View.VISIBLE) {
-            if (web.canGoBack() && !loginMode) { web.goBack(); return; }
             if (loginMode) { finish(); return; }
+            if (web.canGoBack()) { web.goBack(); return; }
             hideWeb();
             return;
         }
+        if (!home) { home(); return; }
         super.onBackPressed();
     }
 
@@ -213,44 +231,30 @@ public class MainActivity extends Activity {
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(18), dp(12), dp(10), dp(8));
-        TextView logo = tv("biz", 26, FG, true);
-        head.addView(logo);
-        who = tv("", 12, DIM, false);
-        who.setPadding(dp(10), dp(6), 0, 0);
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, -2, 1);
-        head.addView(who, wl);
-        TextView re = tv("yenile", 13, FG, false);
-        re.setPadding(dp(10), dp(8), dp(10), dp(8));
-        re.setOnClickListener(v -> select(tab));
-        head.addView(re);
-        TextView out = tv("çıkış", 13, RED, false);
-        out.setPadding(dp(10), dp(8), dp(10), dp(8));
+        head.setPadding(dp(8), dp(6), dp(8), dp(6));
+        backIv = ic("back", FG, 24);
+        backIv.setPadding(dp(10), dp(10), dp(10), dp(10));
+        backIv.setOnClickListener(v -> home());
+        head.addView(backIv, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        titleTv = tv("devlet mini", 22, FG, true);
+        head.addView(titleTv, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView re = ic("refresh", FG, 22);
+        re.setPadding(dp(10), dp(10), dp(10), dp(10));
+        re.setOnClickListener(v -> { if (cur != null) { gen++; clearList(); cur.run(); } else home(); });
+        head.addView(re, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        ImageView out = ic("logout", RED, 22);
+        out.setPadding(dp(10), dp(10), dp(10), dp(10));
         out.setOnClickListener(v -> { logout(true); login(); });
-        head.addView(out);
+        head.addView(out, new LinearLayout.LayoutParams(dp(44), dp(44)));
         col.addView(head);
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(14), dp(4), dp(14), dp(14));
+        list.setPadding(dp(14), dp(4), dp(14), dp(20));
         sv.addView(list);
         col.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        tabs = new LinearLayout(this);
-        tabs.setBackgroundColor(0xFF080808);
-        String[] n = {"izin", "adres", "burs", "diğer"};
-        for (int i = 0; i < 4; i++) {
-            final int k = i;
-            TextView t = tv(n[i], 15, DIM, false);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(0, dp(15), 0, dp(15));
-            t.setOnClickListener(v -> select(k));
-            tabViews[i] = t;
-            tabs.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        col.addView(tabs);
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
 
         webBox = new LinearLayout(this);
@@ -259,11 +263,11 @@ public class MainActivity extends Activity {
         webBox.setVisibility(View.GONE);
         LinearLayout wh = new LinearLayout(this);
         wh.setGravity(Gravity.CENTER_VERTICAL);
-        TextView close = tv("‹ kapat", 15, FG, false);
-        close.setPadding(dp(16), dp(12), dp(16), dp(12));
-        close.setOnClickListener(v -> { if (loginMode) finish(); else hideWeb(); });
-        wh.addView(close);
-        webTitle = tv("", 13, DIM, false);
+        ImageView wb = ic("back", FG, 24);
+        wb.setPadding(dp(18), dp(12), dp(12), dp(12));
+        wb.setOnClickListener(v -> { if (loginMode) finish(); else hideWeb(); });
+        wh.addView(wb, new LinearLayout.LayoutParams(dp(60), dp(48)));
+        webTitle = tv("", 14, DIM, false);
         wh.addView(webTitle);
         webBox.addView(wh);
         web = new WebView(this);
@@ -272,39 +276,74 @@ public class MainActivity extends Activity {
         ws.setDomStorageEnabled(true);
         ws.setUseWideViewPort(true);
         ws.setLoadWithOverviewMode(true);
-        ws.setBuiltInZoomControls(true);
-        ws.setDisplayZoomControls(false);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, true);
         web.setBackgroundColor(BG);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return cap(r.getUrl().toString()); }
-            @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap b) { cap(u); }
-            @Override public void onPageFinished(WebView v, String u) { CookieManager.getInstance().flush(); }
+            @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap bm) { cap(u); }
+            @Override public void onPageFinished(WebView v, String u) {
+                CookieManager.getInstance().flush();
+                if (!loginMode && !u.startsWith("about:")) v.evaluateJavascript(DARK, null);
+            }
         });
         webBox.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(webBox, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
     }
 
-    TextView tv(String s, int sp, int color, boolean bold) {
+    ImageView ic(String n, int color, int size) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(icon(n));
+        v.setColorFilter(color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
+        return v;
+    }
+
+    int icon(String n) {
+        switch (n) {
+            case "home": return R.drawable.ic_home;
+            case "event": return R.drawable.ic_event;
+            case "place": return R.drawable.ic_place;
+            case "search": return R.drawable.ic_search;
+            case "school": return R.drawable.ic_school;
+            case "feedback": return R.drawable.ic_feedback;
+            case "swap": return R.drawable.ic_swap;
+            case "delete": return R.drawable.ic_delete;
+            case "star": return R.drawable.ic_star;
+            case "card": return R.drawable.ic_card;
+            case "apps": return R.drawable.ic_apps;
+            case "logout": return R.drawable.ic_logout;
+            case "refresh": return R.drawable.ic_refresh;
+            case "back": return R.drawable.ic_back;
+            case "add": return R.drawable.ic_add;
+            case "ok": return R.drawable.ic_ok;
+            case "x": return R.drawable.ic_x;
+            case "wait": return R.drawable.ic_wait;
+            case "fit": return R.drawable.ic_fit;
+            case "doc": return R.drawable.ic_doc;
+            default: return R.drawable.ic_person;
+        }
+    }
+
+    TextView tv(String s, int size, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextSize(sp);
+        t.setTextSize(size);
         t.setTextColor(color);
-        if (bold) { t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); t.setLetterSpacing(-0.06f); }
+        if (bold) { t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); }
         return t;
     }
 
-    TextView btn(String s, int color, View.OnClickListener l) {
-        TextView t = tv(s, 14, color == FG ? BG : FG, false);
+    TextView btn(String s, boolean primary, View.OnClickListener l) {
+        TextView t = tv(s, 14, primary ? BG : FG, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(14), dp(11), dp(14), dp(11));
+        t.setPadding(dp(14), dp(12), dp(14), dp(12));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
+        g.setColor(primary ? FG : CARD);
         g.setCornerRadius(dp(12));
-        if (color != FG) g.setStroke(dp(1), LINE);
+        if (!primary) g.setStroke(dp(1), LINE);
         t.setBackground(g);
         t.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -328,7 +367,18 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    int anim = 0;
+    LinearLayout row(String icon, int color, String text, boolean bold) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(3), 0, dp(3));
+        ImageView i = ic(icon, color, 18);
+        r.addView(i);
+        TextView t = tv(text, bold ? 16 : 14, bold ? FG : 0xFFCFCFCF, bold);
+        t.setPadding(dp(10), 0, 0, 0);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        return r;
+    }
+
     void add(View v) {
         list.addView(v);
         v.setAlpha(0);
@@ -336,25 +386,164 @@ public class MainActivity extends Activity {
         v.animate().alpha(1).translationY(0).setStartDelay(Math.min(anim++, 10) * 35L).setDuration(220).start();
     }
 
-    void clear(String title) {
-        list.removeAllViews();
-        anim = 0;
-        TextView h = tv(title, 20, FG, true);
-        h.setPadding(dp(4), dp(4), 0, dp(2));
-        add(h);
+    void clearList() { list.removeAllViews(); anim = 0; }
+
+    void loading() {
+        TextView t = tv("yükleniyor…", 14, DIM, false);
+        t.setPadding(dp(4), dp(14), 0, 0);
+        list.addView(t);
     }
 
-    void select(int i) {
-        tab = i;
-        for (int k = 0; k < 4; k++) {
-            tabViews[k].setTextColor(k == i ? FG : DIM);
-            tabViews[k].setTypeface(k == i ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+    void empty(String s) {
+        TextView t = tv(s, 14, DIM, false);
+        t.setPadding(dp(4), dp(14), 0, 0);
+        add(t);
+    }
+
+    void go(String title, Runnable r) {
+        home = false;
+        cur = r;
+        gen++;
+        titleTv.setText(title);
+        backIv.setVisibility(View.VISIBLE);
+        clearList();
+        r.run();
+    }
+
+    // ---------- ana sayfa ----------
+    // {bölüm, başlık, ikon, tür(n/w), hedef}
+    static final String[][] T = {
+        {"yurt işlemleri", "yurt izin", "event", "n", "izin"},
+        {"yurt işlemleri", "evci adresi", "place", "n", "adres"},
+        {"yurt işlemleri", "yurt nakil", "swap", "n", "nakil"},
+        {"yurt işlemleri", "kayıt silme", "delete", "n", "kayit"},
+        {"yurt işlemleri", "öneri / şikayet / talep", "feedback", "n", "talep"},
+        {"yurt işlemleri", "katıldığım etkinlikler", "star", "n", "etkinlik"},
+        {"yurt işlemleri", "etkinlik yoklama", "ok", "w", "https://avmpanel.gsb.gov.tr/#/qr-kay%C4%B1tlar%C4%B1"},
+        {"yurt işlemleri", "yurt başvurusu", "home", "w", "https://www.turkiye.gov.tr/gsb-yurt-basvurusu"},
+        {"yurt işlemleri", "başvuru sonucu", "search", "w", "https://www.turkiye.gov.tr/gsb-yurt-basvuru-sonucu-sorgulama"},
+        {"yurt işlemleri", "asansör takip", "apps", "w", "https://biz.gsb.gov.tr/page/yurt/yurtAsansorTakip/"},
+        {"yurt işlemleri", "komşum", "person", "w", "https://komsum.gsb.gov.tr/Security/Login"},
+        {"kredi / burs", "yattı mı?", "card", "w", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
+        {"kredi / burs", "borç sorgulama", "card", "w", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
+        {"kredi / burs", "başvuru", "doc", "w", "https://www.turkiye.gov.tr/kyk-krediburs-basvurusu"},
+        {"kredi / burs", "iptal", "x", "w", "https://www.turkiye.gov.tr/kyk-kredi-burs-iptal-basvurusu"},
+        {"kredi / burs", "nakil", "swap", "w", "https://www.turkiye.gov.tr/kyk-kredi-burs-nakil-basvurusu"},
+        {"kredi / burs", "e-ödeme", "card", "w", "https://kyk.ziraatbank.com.tr/"},
+        {"kredi / burs", "sss", "feedback", "w", "https://kygm.gsb.gov.tr/Sayfalar/3228/3200/kredi-burs-hizmetleri.aspx"},
+        {"genciz / sporcuyuz", "gm online başvuru", "school", "w", "https://biz.gsb.gov.tr/Genciz/GmOnlineBasvuru/"},
+        {"genciz / sporcuyuz", "gm nakil", "swap", "w", "https://biz.gsb.gov.tr/Genciz/GmNakilTalebi/"},
+        {"genciz / sporcuyuz", "gm etkinliklerim", "star", "w", "https://biz.gsb.gov.tr/Genciz/GmKatildigimEtkinlikler/"},
+        {"genciz / sporcuyuz", "gençlik kampları", "school", "w", "https://e-genc.gsb.gov.tr/Kurum?kurumTipEnum=GenclikKampi"},
+        {"genciz / sporcuyuz", "his", "fit", "w", "https://biz.gsb.gov.tr/Sporcuyuz/HISNedir/"},
+        {"genciz / sporcuyuz", "online his", "fit", "w", "https://biz.gsb.gov.tr/Sporcuyuz/OnlineHIS/"},
+        {"genciz / sporcuyuz", "spor bilgi sistemi", "fit", "w", "https://www.turkiye.gov.tr/gsb-spor-bilgi-sistemi"},
+        {"e-devlet", "e-devlet ana sayfa", "person", "w", "https://www.turkiye.gov.tr/"},
+        {"e-devlet", "belge doğrulama", "doc", "w", "https://www.turkiye.gov.tr/belge-dogrulama"},
+        {"e-devlet", "mesajlarım", "feedback", "w", "https://www.turkiye.gov.tr/mesajlar"},
+    };
+
+    void home() {
+        home = true;
+        cur = null;
+        gen++;
+        dt[0] = dt[1] = null;
+        titleTv.setText("devlet mini");
+        backIv.setVisibility(View.GONE);
+        clearList();
+        String n = sp.getString("n", "");
+        if (n.length() > 0) {
+            TextView h = tv(n.toLowerCase(new Locale("tr")), 14, DIM, false);
+            h.setPadding(dp(6), 0, 0, dp(4));
+            list.addView(h);
         }
-        who.setText(sp.getString("n", ""));
-        if (i == 0) izin();
-        else if (i == 1) adres();
-        else if (i == 2) links("burs / kredi", BURS);
-        else links("diğer", DIGER);
+        LinearLayout sb = new LinearLayout(this);
+        sb.setGravity(Gravity.CENTER_VERTICAL);
+        sb.setPadding(dp(14), 0, dp(14), 0);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(CARD);
+        g.setCornerRadius(dp(14));
+        g.setStroke(dp(1), LINE);
+        sb.setBackground(g);
+        sb.addView(ic("search", DIM, 20));
+        EditText q = new EditText(this);
+        q.setHint("ara…");
+        q.setHintTextColor(DIM);
+        q.setTextColor(FG);
+        q.setTextSize(15);
+        q.setSingleLine(true);
+        q.setBackground(null);
+        q.setPadding(dp(10), dp(12), 0, dp(12));
+        sb.addView(q, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+        sl.topMargin = dp(6);
+        list.addView(sb, sl);
+        tilesBox = new LinearLayout(this);
+        tilesBox.setOrientation(LinearLayout.VERTICAL);
+        list.addView(tilesBox);
+        tiles("");
+        q.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
+            public void onTextChanged(CharSequence a, int b, int c, int d) { tiles(a.toString()); }
+            public void afterTextChanged(Editable e) { }
+        });
+    }
+
+    void tiles(String q) {
+        tilesBox.removeAllViews();
+        q = q.toLowerCase(new Locale("tr")).trim();
+        String sec = null;
+        LinearLayout rw = null;
+        int k = 0;
+        for (String[] t : T) {
+            if (q.length() > 0 && !(t[1] + " " + t[0]).contains(q)) continue;
+            if (!t[0].equals(sec)) {
+                sec = t[0];
+                TextView h = tv(sec, 13, DIM, true);
+                h.setPadding(dp(4), dp(18), 0, dp(2));
+                tilesBox.addView(h);
+                rw = null;
+            }
+            if (rw == null || rw.getChildCount() == 2) {
+                rw = new LinearLayout(this);
+                tilesBox.addView(rw);
+            }
+            final String[] ti = t;
+            LinearLayout c = card();
+            c.setPadding(dp(14), dp(16), dp(14), dp(16));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.topMargin = dp(8);
+            lp.rightMargin = rw.getChildCount() == 0 ? dp(8) : 0;
+            c.setLayoutParams(lp);
+            c.addView(ic(t[2], FG, 24));
+            TextView l = tv(t[1], 14, FG, true);
+            l.setPadding(0, dp(10), 0, 0);
+            c.addView(l);
+            c.setOnClickListener(v -> open(ti));
+            rw.addView(c);
+            k++;
+        }
+        if (rw != null && rw.getChildCount() == 1) {
+            View sp2 = new View(this);
+            rw.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1));
+        }
+        if (k == 0) {
+            TextView e = tv("sonuç yok", 14, DIM, false);
+            e.setPadding(dp(4), dp(16), 0, 0);
+            tilesBox.addView(e);
+        }
+    }
+
+    void open(String[] t) {
+        if (t[3].equals("w")) { showWeb(t[4], t[1]); return; }
+        switch (t[4]) {
+            case "izin": go(t[1], this::izin); break;
+            case "adres": go(t[1], this::adres); break;
+            case "nakil": go(t[1], () -> simple("/KYK/OgrencininNakilTalebiveNakilOlabilecegiYurtListesi", "/KYK/OgrencininNakilTalebiniSil", "nakil talebini iptal et")); break;
+            case "kayit": go(t[1], () -> simple("/KYK/GetirOgrencininKayitSilmeTalebini", "/KYK/OgrencininKayitSilmeTalebiniSil", "kayıt silme talebini iptal et")); break;
+            case "talep": go(t[1], this::talep); break;
+            default: go(t[1], this::etkinlik);
+        }
     }
 
     // ---------- web ----------
@@ -386,7 +575,7 @@ public class MainActivity extends Activity {
         web.loadUrl("about:blank");
         api("GET", "/Account/GetLoginData", null, false, (c, b) -> {
             if (!ok(c)) return;
-            String u = find(parse(b), "loginUrl", 0);
+            String u = s(parse(b), "loginUrl");
             if (u == null) { toast("loginUrl alınamadı"); return; }
             web.loadUrl(u);
         });
@@ -400,66 +589,83 @@ public class MainActivity extends Activity {
             api("POST", "/Account/VerifyToken", o.toString(), false, (c, b) -> {
                 if (!ok(c)) { login(); return; }
                 Object p = parse(b);
-                String t = find(p, "token", 0);
+                String t = s(p, "token");
                 if (t == null) { toast("token yok: " + b); login(); return; }
-                String n = find(p, "fullName", 0);
-                sp.edit().putString("t", t).putString("n", n == null ? "" : n).apply();
+                String n = s(p, "fullName"), tc = s(p, "identityNumber");
+                sp.edit().putString("t", t).putString("n", n == null ? "" : n).putString("tc", tc == null ? "" : tc).apply();
                 CookieManager.getInstance().flush();
                 hideWeb();
-                select(0);
+                home();
+                detail(null);
             });
         } catch (Exception e) { toast(e.toString()); }
     }
 
     void logout(boolean wipeCookies) {
-        sp.edit().remove("t").remove("n").apply();
+        sp.edit().remove("t").remove("n").remove("tc").apply();
+        evci = new JSONArray();
         if (wipeCookies) { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); }
+    }
+
+    void detail(Runnable then) {
+        api("GET", "/KYK/OgrenciDetay", null, true, (c, b) -> {
+            if (ok(c)) {
+                JSONArray e = keyArr(parse(b), "evci", 0);
+                if (e != null) evci = e;
+            }
+            if (then != null) then.run();
+        });
+    }
+
+    String adresOf(String id) {
+        for (int i = 0; i < evci.length(); i++) {
+            Object o = evci.opt(i);
+            if (id != null && id.equalsIgnoreCase(s(o, "id"))) return s(o, "adres");
+        }
+        return null;
     }
 
     // ---------- izin ----------
     void izin() {
-        clear("izinler");
+        final int g = gen;
+        loading();
         final Object[] r = new Object[2];
         final int[] n = {0};
         Runnable fin = () -> {
-            if (++n[0] < 2 || tab != 0) return;
+            if (++n[0] < 3 || g != gen) return;
+            clearList();
             if (r[0] != null) {
-                JSONArray e = keyArr(r[0], "evci", 0);
-                if (e != null) evci = e;
-                StringBuilder sb = new StringBuilder();
-                scalars(r[0], sb, 0);
-                if (sb.length() > 0) { LinearLayout c = card(); c.addView(tv(sb.toString().trim(), 14, FG, false)); add(c); }
+                String d = s(r[0], "data");
+                if (d != null) { LinearLayout c = card(); c.addView(row("event", DIM, "izin hakkı  " + d, true)); add(c); }
             }
-            add(btn("+ yeni izin talebi", FG, v -> izinForm()));
+            add(btn("+ yeni izin talebi", true, v -> izinForm()));
             JSONArray a = r[1] == null ? null : arr(r[1], 0);
-            if (a == null || a.length() == 0) {
-                TextView t = tv("kayıtlı izin talebi yok", 14, DIM, false);
-                t.setPadding(dp(4), dp(14), 0, 0);
-                add(t);
-                return;
-            }
-            for (int i = a.length() - 1; i >= 0; i--) {
-                JSONObject it = a.optJSONObject(i);
-                if (it == null) continue;
+            if (a == null || a.length() == 0) { empty("izin talebi yok"); return; }
+            List<JSONObject> L = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i) != null) L.add(a.optJSONObject(i));
+            Collections.sort(L, (x, y) -> String.valueOf(s(y, "baslangictarihi")).compareTo(String.valueOf(s(x, "baslangictarihi"))));
+            for (JSONObject it : L) {
+                int du = num(it, "durum");
+                String st = du == 2 ? "ok" : du == 4 ? "x" : "wait";
+                int sc = du == 2 ? GREEN : du == 4 ? RED : AMBER;
                 LinearLayout c = card();
-                StringBuilder sb = new StringBuilder();
-                scalars(it, sb, 0);
-                c.addView(tv(sb.toString().trim(), 13, FG, false));
-                final String id = find(it, "id", 0);
-                if (id != null) {
-                    LinearLayout row = new LinearLayout(this);
-                    TextView x = btn("iptal / sil", CARD, v -> post("/KYK/IzinTalepSil", id));
-                    TextView y = btn("izni boz", CARD, v -> post("/KYK/IzinBoz", id));
-                    row.addView(x, new LinearLayout.LayoutParams(0, -2, 1));
-                    row.addView(y, new LinearLayout.LayoutParams(0, -2, 1));
-                    ((LinearLayout.LayoutParams) y.getLayoutParams()).leftMargin = dp(8);
-                    c.addView(row);
-                }
+                String t = dmy(s(it, "baslangictarihi")) + "  →  " + dmy(s(it, "bitistarihi"));
+                c.addView(row(st, sc, t, true));
+                int gun = num(it, "toplamgunsayisi");
+                if (gun > 0) c.addView(row("event", DIM, gun + " gün", false));
+                String ac = s(it, "aciklama");
+                if (ac != null) c.addView(row("feedback", DIM, ac, false));
+                String ad = adresOf(s(it, "evciid"));
+                if (ad != null) c.addView(row("place", DIM, ad, false));
+                final String id = s(it, "id");
+                if (id != null && du == 1) c.addView(btn("iptal et", false, v -> post("/KYK/IzinTalepSil", id)));
+                else if (id != null && du == 2) c.addView(btn("izni boz", false, v -> post("/KYK/IzinBoz", id)));
                 add(c);
             }
         };
         api("GET", "/KYK/IzinGunSayisi", null, true, (c, b) -> { if (ok(c)) r[0] = parse(b); fin.run(); });
         api("GET", "/KYK/IzinTalepListesi", null, true, (c, b) -> { if (ok(c)) r[1] = parse(b); fin.run(); });
+        detail(fin);
     }
 
     void post(String path, String id) {
@@ -469,33 +675,32 @@ public class MainActivity extends Activity {
             try { v = Long.parseLong(id); } catch (Exception e) { }
             o.put("id", v);
             api("POST", path, o.toString(), true, (c, b) -> {
-                if (ok(c)) { String m = find(parse(b), "message", 0); if (m != null) toast(m); izin(); }
+                if (!ok(c)) return;
+                String m = s(parse(b), "message");
+                if (m != null) toast(m);
+                go("yurt izin", this::izin);
             });
         } catch (Exception e) { toast(e.toString()); }
     }
 
-    Calendar[] dt = {null, null};
-
     void izinForm() {
-        clear("yeni izin");
+        clearList();
         if (evci.length() == 0) {
-            TextView t = tv("kayıtlı evci adresi yok. önce 'adres' sekmesinden ekle.", 14, DIM, false);
-            t.setPadding(dp(4), dp(10), 0, 0);
-            add(t);
-            add(btn("adres ekle", FG, v -> select(1)));
+            empty("kayıtlı evci adresi yok. önce evci adresi ekle.");
+            add(btn("adres ekle", true, v -> go("evci adresi", this::adres)));
             return;
         }
         List<String> labels = new ArrayList<>();
-        for (int i = 0; i < evci.length(); i++) labels.add(find(evci.opt(i), "adres", 0));
+        for (int i = 0; i < evci.length(); i++) labels.add(s(evci.opt(i), "adres"));
         LinearLayout c = card();
         final Spinner sp1 = new Spinner(this);
         sp1.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
-        c.addView(tv("evci adresi", 12, DIM, false));
+        c.addView(row("place", DIM, "adres", true));
         c.addView(sp1);
         final EditText tel = edit("telefon", InputType.TYPE_CLASS_PHONE);
         c.addView(tel);
-        final TextView d1 = btn("başlangıç tarihi seç", CARD, null);
-        final TextView d2 = btn("bitiş tarihi seç", CARD, null);
+        final TextView d1 = btn("başlangıç tarihi", false, null);
+        final TextView d2 = btn("bitiş tarihi", false, null);
         d1.setOnClickListener(v -> pick(0, d1));
         d2.setOnClickListener(v -> pick(1, d2));
         c.addView(d1);
@@ -503,7 +708,7 @@ public class MainActivity extends Activity {
         final EditText ac = edit("açıklama", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         c.addView(ac);
         add(c);
-        add(btn("gönder", FG, v -> {
+        add(btn("gönder", true, v -> {
             String ph = tel.getText().toString().trim(), a = ac.getText().toString().trim();
             if (ph.length() == 0 || a.length() == 0 || dt[0] == null || dt[1] == null) { toast("tüm alanları doldur"); return; }
             if (!dt[0].before(dt[1])) { toast("başlangıç, bitişten önce olmalı"); return; }
@@ -513,24 +718,23 @@ public class MainActivity extends Activity {
                 o.put("baslangic", iso(dt[0]));
                 o.put("bitis", iso(dt[1]));
                 o.put("aciklama", a);
-                String id = find(evci.opt(sp1.getSelectedItemPosition()), "id", 0);
+                String id = s(evci.opt(sp1.getSelectedItemPosition()), "id");
                 Object idv = id;
                 try { idv = Long.parseLong(id); } catch (Exception e) { }
                 o.put("evciId", idv);
                 api("POST", "/KYK/IzinTalepKaydet", o.toString(), true, (cc, bb) -> {
                     if (!ok(cc)) return;
-                    String m = find(parse(bb), "message", 0);
+                    String m = s(parse(bb), "message");
                     if (m != null) toast(m);
-                    String sx = find(parse(bb), "success", 0);
-                    if (!"false".equals(sx)) { dt[0] = dt[1] = null; izin(); }
+                    if (!"false".equals(s(parse(bb), "success"))) { dt[0] = dt[1] = null; go("yurt izin", this::izin); }
                 });
             } catch (Exception e) { toast(e.toString()); }
         }));
-        add(btn("vazgeç", CARD, v -> izin()));
+        add(btn("vazgeç", false, v -> go("yurt izin", this::izin)));
     }
 
     String iso(Calendar c) {
-        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'");
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
         f.setTimeZone(TimeZone.getTimeZone("UTC"));
         return f.format(c.getTime());
     }
@@ -542,7 +746,7 @@ public class MainActivity extends Activity {
             c.set(y, m, d, 12, 0, 0);
             c.set(Calendar.MILLISECOND, 0);
             dt[i] = c;
-            t.setText(String.format("%02d.%02d.%d", d, m + 1, y));
+            t.setText(String.format(Locale.US, "%02d.%02d.%d", d, m + 1, y));
         }, n.get(Calendar.YEAR), n.get(Calendar.MONTH), n.get(Calendar.DAY_OF_MONTH)).show();
     }
 
@@ -556,64 +760,57 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    // ---------- adres ----------
+    // ---------- evci adresi ----------
     JSONArray iller;
 
     void adres() {
-        clear("evci adresleri");
-        api("GET", "/KYK/IzinGunSayisi", null, true, (c, b) -> {
-            if (!ok(c) || tab != 1) return;
-            JSONArray e = keyArr(parse(b), "evci", 0);
-            if (e != null) evci = e;
-            if (evci.length() == 0) {
-                TextView t = tv("kayıtlı adres yok", 14, DIM, false);
-                t.setPadding(dp(4), dp(10), 0, 0);
-                add(t);
-            }
+        final int g = gen;
+        loading();
+        detail(() -> {
+            if (g != gen) return;
+            clearList();
+            if (evci.length() == 0) empty("kayıtlı adres yok");
             for (int i = 0; i < evci.length(); i++) {
-                LinearLayout cd = card();
-                StringBuilder sb = new StringBuilder();
-                scalars(evci.opt(i), sb, 0);
-                cd.addView(tv(sb.toString().trim(), 14, FG, false));
-                add(cd);
+                LinearLayout c = card();
+                c.addView(row("place", FG, s(evci.opt(i), "adres"), true));
+                add(c);
             }
-            adresForm();
+            adresForm(g);
         });
     }
 
-    void adresForm() {
+    void adresForm(final int g) {
         api("GET", "/KYK/IlListesiGetir", null, true, (c, b) -> {
-            if (!ok(c) || tab != 1) return;
+            if (!ok(c) || g != gen) return;
             iller = arr(parse(b), 0);
             if (iller == null) return;
             List<String> L = new ArrayList<>();
             for (int i = 0; i < iller.length(); i++) {
-                String s = find(iller.opt(i), "iL_AD", 0);
-                L.add(s == null ? String.valueOf(i + 1) : s);
+                String x = s(iller.opt(i), "iL_AD");
+                L.add(x == null ? String.valueOf(i + 1) : x);
             }
             LinearLayout cd = card();
-            cd.addView(tv("yeni adres", 12, DIM, false));
-            final Spinner s = new Spinner(this);
-            s.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, L));
-            cd.addView(s);
+            cd.addView(row("add", DIM, "yeni adres", true));
+            final Spinner sp1 = new Spinner(this);
+            sp1.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, L));
+            cd.addView(sp1);
             final EditText e = edit("açık adres", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
             cd.addView(e);
-            cd.addView(btn("kaydet", FG, v -> {
+            cd.addView(btn("kaydet", true, v -> {
                 String a = e.getText().toString().trim();
                 if (a.length() == 0) { toast("adres yaz"); return; }
-                int p = s.getSelectedItemPosition();
+                int p = sp1.getSelectedItemPosition();
                 String id = null;
-                for (String k : new String[]{"iL_ID", "ilId", "iL_KOD", "il_kod", "plaka", "id"}) { id = find(iller.opt(p), k, 0); if (id != null) break; }
+                for (String k : new String[]{"iL_ID", "ilId", "iL_KOD", "il_kod", "plaka", "id"}) { id = s(iller.opt(p), k); if (id != null) break; }
                 try {
                     JSONObject o = new JSONObject();
-                    long idv = id == null ? p + 1 : Long.parseLong(id);
-                    o.put("ilId", idv);
+                    o.put("ilId", id == null ? p + 1 : Long.parseLong(id));
                     o.put("adresMetni", a);
                     api("POST", "/KYK/OgrenciAdresKaydet", o.toString(), true, (cc, bb) -> {
                         if (!ok(cc)) return;
-                        String m = find(parse(bb), "message", 0);
+                        String m = s(parse(bb), "message");
                         toast(m == null ? "kaydedildi" : m);
-                        adres();
+                        go("evci adresi", this::adres);
                     });
                 } catch (Exception ex2) { toast(ex2.toString()); }
             }));
@@ -621,34 +818,104 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ---------- link sayfaları ----------
-    static final String[][] BURS = {
-        {"kredi / burs yattı mı?", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-ve-burs-sorgulama"},
-        {"kredi borcu sorgulama", "https://www.turkiye.gov.tr/kyk-ogrenim-katki-kredisi-geri-odeme-sorgulama"},
-        {"kredi / burs başvurusu", "https://www.turkiye.gov.tr/kyk-krediburs-basvurusu"},
-        {"kredi / burs iptal", "https://www.turkiye.gov.tr/kyk-kredi-burs-iptal-basvurusu"},
-        {"kredi / burs nakil", "https://www.turkiye.gov.tr/kyk-kredi-burs-nakil-basvurusu"},
-        {"e-ödeme (ziraat)", "https://kyk.ziraatbank.com.tr/"},
-        {"burs / kredi sss", "https://kygm.gsb.gov.tr/Sayfalar/3228/3200/kredi-burs-hizmetleri.aspx"},
-    };
-    static final String[][] DIGER = {
-        {"etkinlik yoklama", "https://avmpanel.gsb.gov.tr/#/qr-kay%C4%B1tlar%C4%B1"},
-        {"yurt başvurusu", "https://www.turkiye.gov.tr/gsb-yurt-basvurusu"},
-        {"yurt başvuru sonucu", "https://www.turkiye.gov.tr/gsb-yurt-basvuru-sonucu-sorgulama"},
-        {"yurt asansör takip", "https://biz.gsb.gov.tr/page/yurt/yurtAsansorTakip/"},
-        {"yurt sss", "https://kygm.gsb.gov.tr/Sayfalar/2678/3200/sikca-sorulan-sorular-yurt.aspx"},
-        {"komşum", "https://komsum.gsb.gov.tr/Security/Login"},
-        {"genciz · gm online başvuru", "https://biz.gsb.gov.tr/Genciz/GmOnlineBasvuru/"},
-        {"genciz · gm nakil talebi", "https://biz.gsb.gov.tr/Genciz/GmNakilTalebi/"},
-        {"genciz · katıldığım etkinlikler", "https://biz.gsb.gov.tr/Genciz/GmKatildigimEtkinlikler/"},
-        {"genciz · gençlik kampları", "https://e-genc.gsb.gov.tr/Kurum?kurumTipEnum=GenclikKampi"},
-        {"sporcuyuz · his", "https://biz.gsb.gov.tr/Sporcuyuz/HISNedir/"},
-        {"sporcuyuz · online his", "https://biz.gsb.gov.tr/Sporcuyuz/OnlineHIS/"},
-        {"sporcuyuz · spor bilgi sistemi", "https://www.turkiye.gov.tr/gsb-spor-bilgi-sistemi"},
-    };
+    // ---------- talep / şikayet ----------
+    void talep() {
+        final int g = gen;
+        loading();
+        api("GET", "/KYK/OgrencininTalepSikayetListesi", null, true, (c, b) -> {
+            if (g != gen) return;
+            clearList();
+            LinearLayout f = card();
+            final EditText e = edit("öneri / şikayet / talep yaz", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            f.addView(e);
+            f.addView(btn("gönder", true, v -> {
+                String a = e.getText().toString().trim();
+                if (a.length() == 0) { toast("bir şey yaz"); return; }
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("aciklama", a);
+                    api("POST", "/KYK/OgrencininTalepSikayetKaydet", o.toString(), true, (cc, bb) -> {
+                        if (!ok(cc)) return;
+                        String m = s(parse(bb), "sonucMesaji");
+                        if (m != null) toast(m);
+                        go("öneri / şikayet / talep", this::talep);
+                    });
+                } catch (Exception ex2) { toast(ex2.toString()); }
+            }));
+            add(f);
+            if (!ok(c)) return;
+            Object p = parse(b);
+            JSONArray a = keyArr(p, "talep", 0);
+            if (a == null) a = arr(p, 0);
+            if (a == null || a.length() == 0) { empty("kayıt yok"); return; }
+            for (int i = a.length() - 1; i >= 0; i--) {
+                Object it = a.opt(i);
+                LinearLayout cd = card();
+                fill(cd, it);
+                String id = s(it, "talepId");
+                if (id == null) id = s(it, "id");
+                final String fid = id;
+                if (fid != null) cd.addView(btn("sil", false, v -> {
+                    try {
+                        JSONObject o = new JSONObject();
+                        o.put("TalepId", fid);
+                        api("POST", "/KYK/OgrencininSikayetTalebiniSil", o.toString(), true, (cc, bb) -> {
+                            if (ok(cc)) go("öneri / şikayet / talep", this::talep);
+                        });
+                    } catch (Exception ex2) { toast(ex2.toString()); }
+                }));
+                add(cd);
+            }
+        });
+    }
 
-    void links(String title, String[][] L) {
-        clear(title);
-        for (String[] l : L) add(btn(l[0], CARD, v -> showWeb(l[1], l[0])));
+    void fill(LinearLayout c, Object it) {
+        for (String[] f : fields(it)) {
+            TextView k = tv(f[0].toLowerCase(), 11, DIM, true);
+            k.setPadding(0, dp(6), 0, 0);
+            c.addView(k);
+            c.addView(tv(f[1], 14, FG, false));
+        }
+    }
+
+    // ---------- nakil / kayıt silme (görüntüle + iptal) ----------
+    void simple(final String get, final String del, final String delLabel) {
+        final int g = gen;
+        loading();
+        api("GET", get, null, true, (c, b) -> {
+            if (!ok(c) || g != gen) return;
+            clearList();
+            Object p = parse(b);
+            LinearLayout cd = card();
+            fill(cd, p);
+            if (cd.getChildCount() == 0) { empty("aktif talep yok"); return; }
+            cd.addView(btn(delLabel, false, v -> api("POST", del, "{}", true, (cc, bb) -> {
+                if (!ok(cc)) return;
+                String m = s(parse(bb), "sonucMesaji");
+                toast(m == null ? "tamam" : m);
+                gen++;
+                clearList();
+                simple(get, del, delLabel);
+            })));
+            add(cd);
+        });
+    }
+
+    // ---------- etkinlikler ----------
+    void etkinlik() {
+        final int g = gen;
+        loading();
+        String tc = sp.getString("tc", "");
+        api("GET", "/KYK/FaaliyetListByOgrenciTcNo?TcNo=" + Uri.encode(tc), null, true, (c, b) -> {
+            if (!ok(c) || g != gen) return;
+            clearList();
+            JSONArray a = arr(parse(b), 0);
+            if (a == null || a.length() == 0) { empty("etkinlik yok"); return; }
+            for (int i = a.length() - 1; i >= 0; i--) {
+                LinearLayout cd = card();
+                fill(cd, a.opt(i));
+                add(cd);
+            }
+        });
     }
 }

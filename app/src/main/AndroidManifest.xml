@@ -4,7 +4,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="biz"
+        android:label="devlet mini"
         android:theme="@style/T">
         <activity
             android:name=".MainActivity"
