@@ -921,11 +921,11 @@ public class MainActivity extends Activity {
             add(h2);
             for (int i = 0; i < sv.length(); i++) {
                 final JSONObject o = sv.optJSONObject(i);
-                LinearLayout c = card();
-                c.setPadding(dp(14), dp(10), dp(14), dp(10));
-                c.addView(row("doc", FG, o.optString("t"), false));
-                c.setOnClickListener(v -> scrape(o.optString("u")));
-                add(c);
+                LinearLayout sc = card();
+                sc.setPadding(dp(14), dp(10), dp(14), dp(10));
+                sc.addView(row("doc", FG, o.optString("t"), false));
+                sc.setOnClickListener(v -> scrape(o.optString("u")));
+                add(sc);
             }
         }
         resBox = new LinearLayout(this);
