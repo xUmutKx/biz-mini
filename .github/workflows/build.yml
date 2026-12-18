@@ -1,0 +1,31 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - run: gradle --no-daemon assembleRelease
+      - run: cp app/build/outputs/apk/release/app-release.apk biz-mini.apk && ls -l biz-mini.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biz-mini
+          path: biz-mini.apk
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest biz-mini.apk --title "biz mini" --notes "son build" --target "$GITHUB_SHA"
