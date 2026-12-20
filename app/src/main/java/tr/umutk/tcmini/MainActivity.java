@@ -383,7 +383,7 @@ public class MainActivity extends Activity {
         String ah = (authTok != null && authTok.length() > 0) ? authTok : null;
         final boolean isSession = authTok != null && authTok.equals(sp.getString("mkT", ""));
         http(MK_API + p, m, b, ah, ex0, (code, out) -> {
-            if (code == 401 && isSession) { sp.edit().remove("mkT").apply(); toast("müzekart oturumu kapandı"); go("müzekart", this::mkLoginScreen); return; }
+            if (code == 401 && isSession) { sp.edit().remove("mkT").remove("mkPid").apply(); toast("müzekart oturumu kapandı"); go("müzekart", this::mkLoginScreen); return; }
             cb.r(code, out);
         });
     }
@@ -433,7 +433,11 @@ public class MainActivity extends Activity {
                     // on MFA the token field is a temporaryToken, not a session token
                     if (needMfa) { mkOtpScreen(tok); return; }
                     boolean ack = d.optBoolean("acknowledge", true);
-                    if (ack && tok.length() > 0) { sp.edit().putString("mkT", tok).apply(); mkCards(); return; }
+                    if (ack && tok.length() > 0) {
+                        sp.edit().putString("mkT", tok).putString("mkPid", d.optString("personId", "")).apply();
+                        mkCards();
+                        return;
+                    }
                     String msg = d.optString("message", d.optString("title", ""));
                     clearList();
                     LinearLayout c = card();
@@ -487,7 +491,11 @@ public class MainActivity extends Activity {
                     JSONObject o = new JSONObject(out);
                     JSONObject d = o.optJSONObject("data");
                     String tok = d != null ? d.optString("token", "") : "";
-                    if (tok.length() > 0) { sp.edit().putString("mkT", tok).apply(); mkCards(); return; }
+                    if (tok.length() > 0) {
+                        sp.edit().putString("mkT", tok).putString("mkPid", d != null ? d.optString("personId", "") : "").apply();
+                        mkCards();
+                        return;
+                    }
                     String msg = d != null ? d.optString("message", d.optString("title", "")) : "";
                     clearList();
                     empty(msg.length() > 0 ? msg : "doğrulama başarısız (kod " + code + ")");
@@ -498,18 +506,19 @@ public class MainActivity extends Activity {
     }
 
     void mkCards() {
+        String pid = sp.getString("mkPid", "");
+        if (pid.length() == 0) { mkFetchPersonId(this::mkCards); return; }
         loading();
         String tok = sp.getString("mkT", "");
-        String personId = jwtClaim(tok, "personId");
         String body = null;
-        try { body = new JSONObject().put("personId", personId).toString(); } catch (Exception ignored) {}
+        try { body = new JSONObject().put("personId", pid).toString(); } catch (Exception ignored) {}
         mkApi("POST", "User/GetPersonCatalogList", body, tok, false, (code, out) -> {
             clearList();
             LinearLayout h = card();
             h.addView(row("card", FG, "müzekart", true));
             h.addView(btn("profil bilgilerim", false, v -> mkProfile()));
             add(h);
-            if (!ok(code)) { empty("kartlar alınamadı (kod " + code + "): " + (out.length() > 160 ? out.substring(0, 160) : out)); add(btn("çıkış yap", false, v -> { sp.edit().remove("mkT").apply(); mkLoginScreen(); })); return; }
+            if (!ok(code)) { empty("kartlar alınamadı (kod " + code + "): " + (out.length() > 160 ? out.substring(0, 160) : out)); add(btn("çıkış yap", false, v -> { sp.edit().remove("mkT").remove("mkPid").apply(); mkLoginScreen(); })); return; }
             try {
                 JSONObject o = new JSONObject(out);
                 JSONArray arr = o.optJSONArray("data");
@@ -532,17 +541,42 @@ public class MainActivity extends Activity {
                     add(c);
                 }
             } catch (Exception e) { add(tvPad("kartlar okunamadı: " + (out.length() > 160 ? out.substring(0, 160) : out))); }
-            add(btn("çıkış yap", false, v -> { sp.edit().remove("mkT").apply(); mkLoginScreen(); }));
+            add(btn("çıkış yap", false, v -> { sp.edit().remove("mkT").remove("mkPid").apply(); mkLoginScreen(); }));
         });
     }
 
     TextView tvPad(String s) { TextView t = tv(s, 14, DIM, false); t.setPadding(dp(4), dp(10), dp(4), dp(4)); return t; }
 
+    // some login responses omit personId; GetPersonInfo works with just the token
+    // and returns it, so fetch that first and cache it for the catalog/qr calls
+    void mkFetchPersonId(Runnable then) {
+        loading();
+        String tok = sp.getString("mkT", "");
+        mkApi("POST", "User/GetPersonInfo", "{}", tok, false, (code, out) -> {
+            try {
+                JSONObject o = new JSONObject(out);
+                JSONObject d = o.optJSONObject("data");
+                if (d == null) d = o;
+                String pid = d.optString("personId", d.optString("id", ""));
+                if (pid.length() > 0) { sp.edit().putString("mkPid", pid).apply(); then.run(); return; }
+                clearList();
+                empty("kullanıcı kimliği alınamadı (kod " + code + "): " + (out.length() > 160 ? out.substring(0, 160) : out));
+                add(btn("tekrar dene", false, v -> mkFetchPersonId(then)));
+            } catch (Exception e) {
+                clearList();
+                empty("yanıt (kod " + code + "): " + (out.length() > 160 ? out.substring(0, 160) : out));
+                add(btn("tekrar dene", false, v -> mkFetchPersonId(then)));
+            }
+        });
+    }
+
     void mkProfile() {
+        String pid = sp.getString("mkPid", "");
+        if (pid.length() == 0) { mkFetchPersonId(this::mkProfile); return; }
         loading();
         String tok = sp.getString("mkT", "");
         String body = null;
-        try { body = new JSONObject().put("personId", jwtClaim(tok, "personId")).toString(); } catch (Exception ignored) {}
+        try { body = new JSONObject().put("personId", pid).toString(); } catch (Exception ignored) {}
         mkApi("POST", "User/GetPersonInfo", body, tok, false, (code, out) -> {
             clearList();
             add(btn("← kartlarım", false, v -> mkCards()));
