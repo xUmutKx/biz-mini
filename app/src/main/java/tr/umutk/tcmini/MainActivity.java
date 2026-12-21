@@ -434,7 +434,9 @@ public class MainActivity extends Activity {
                     if (needMfa) { mkOtpScreen(tok); return; }
                     boolean ack = d.optBoolean("acknowledge", true);
                     if (ack && tok.length() > 0) {
-                        sp.edit().putString("mkT", tok).putString("mkPid", d.optString("personId", "")).apply();
+                        String pid = d.optString("personId", "");
+                        if (pid.length() == 0) pid = jwtClaim(tok, "personId");
+                        sp.edit().putString("mkT", tok).putString("mkPid", pid).putString("mkLastLogin", out).apply();
                         mkCards();
                         return;
                     }
@@ -492,7 +494,9 @@ public class MainActivity extends Activity {
                     JSONObject d = o.optJSONObject("data");
                     String tok = d != null ? d.optString("token", "") : "";
                     if (tok.length() > 0) {
-                        sp.edit().putString("mkT", tok).putString("mkPid", d != null ? d.optString("personId", "") : "").apply();
+                        String pid = d != null ? d.optString("personId", "") : "";
+                        if (pid.length() == 0) pid = jwtClaim(tok, "personId");
+                        sp.edit().putString("mkT", tok).putString("mkPid", pid).putString("mkLastLogin", out).apply();
                         mkCards();
                         return;
                     }
@@ -507,7 +511,13 @@ public class MainActivity extends Activity {
 
     void mkCards() {
         String pid = sp.getString("mkPid", "");
-        if (pid.length() == 0) { mkFetchPersonId(this::mkCards); return; }
+        if (pid.length() == 0) {
+            clearList();
+            String raw = sp.getString("mkLastLogin", "");
+            empty("kullanıcı kimliği bulunamadı, giriş yanıtı: " + (raw.length() > 300 ? raw.substring(0, 300) : raw));
+            add(btn("çıkış yap", false, v -> { sp.edit().remove("mkT").remove("mkPid").apply(); mkLoginScreen(); }));
+            return;
+        }
         loading();
         String tok = sp.getString("mkT", "");
         String body = null;
