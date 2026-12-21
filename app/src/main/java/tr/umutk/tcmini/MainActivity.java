@@ -661,6 +661,162 @@ public class MainActivity extends Activity {
         return bmp;
     }
 
+    // ---------- e-nabız ----------
+    static final String EN_API = "https://enabizservis.saglik.gov.tr/api/";
+
+    void enApi(String m, String p, String b, boolean auth, CB cb) {
+        String ah = auth ? sp.getString("enT", "") : null;
+        http(EN_API + p, m, b, ah, (code, out) -> {
+            if (code == 401 && auth) { sp.edit().remove("enT").apply(); toast("e-nabız oturumu kapandı"); go("e-nabız", this::enLoginScreen); return; }
+            cb.r(code, out);
+        });
+    }
+
+    boolean enLoggedIn() { return sp.getString("enT", "").length() > 0; }
+
+    void enScreen() {
+        if (enLoggedIn()) enHome(); else enLoginScreen();
+    }
+
+    void enLoginScreen() {
+        clearList();
+        LinearLayout c = card();
+        c.addView(row("card", FG, "e-nabız'a giriş yap", true));
+        add(c);
+        final EditText tc = edit("T.C. kimlik no", InputType.TYPE_CLASS_NUMBER);
+        final EditText pw = edit("e-devlet şifresi", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout fc = card();
+        fc.addView(tc);
+        View sp0 = new View(this);
+        fc.addView(sp0, new LinearLayout.LayoutParams(-1, dp(8)));
+        fc.addView(pw);
+        add(fc);
+        add(btn("giriş yap", true, v -> enLogin(tc.getText().toString().trim(), pw.getText().toString())));
+    }
+
+    String md5(String s) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(s.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte bb : d) sb.append(String.format("%02x", bb));
+            return sb.toString();
+        } catch (Exception e) { return s; }
+    }
+
+    void enLogin(String tcNo, String pass) {
+        loading();
+        try {
+            JSONObject b = new JSONObject().put("tcKimlikNo", tcNo).put("sifre", pass)
+                    .put("sifreMD5", md5(pass)).put("platform", "android").put("cihazTipi", "android")
+                    .put("deviceId", android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID))
+                    .put("appVersion", "1.0");
+            enApi("POST", "Account/LoginMobile", b.toString(), false, (code, out) -> {
+                try {
+                    JSONObject o = new JSONObject(out);
+                    JSONObject d = o.optJSONObject("data");
+                    if (d == null) d = o;
+                    String tok = d.optString("token", "");
+                    Object otpNeed = d.opt("smsOnay");
+                    boolean needSms = (otpNeed instanceof Boolean && (Boolean) otpNeed) || d.has("smsOnayHataKodu") && d.optInt("smsOnayHataKodu", 0) != 0;
+                    if (tok.length() == 0 && (needSms || d.optBoolean("smsApproval", false))) { enOtpScreen(tcNo, d.optString("profilID", "")); return; }
+                    if (tok.length() > 0) {
+                        sp.edit().putString("enT", tok).putString("enPid", d.optString("profilID", "")).apply();
+                        enHome();
+                        return;
+                    }
+                    String msg = d.optString("message", d.optString("mesaj", ""));
+                    clearList();
+                    empty(msg.length() > 0 ? msg : "giriş başarısız (kod " + code + "): " + (out.length() > 200 ? out.substring(0, 200) : out));
+                    add(btn("tekrar dene", false, v -> enLoginScreen()));
+                } catch (Exception e) {
+                    clearList();
+                    empty("yanıt (kod " + code + "): " + (out.length() > 220 ? out.substring(0, 220) : out));
+                    add(btn("tekrar dene", false, v -> enLoginScreen()));
+                }
+            });
+        } catch (Exception e) { empty("hata"); }
+    }
+
+    void enOtpScreen(String tcNo, String profilId) {
+        clearList();
+        LinearLayout c = card();
+        c.addView(row("card", FG, "telefonuna gelen sms kodunu gir", true));
+        add(c);
+        final EditText code0 = edit("sms kodu", InputType.TYPE_CLASS_NUMBER);
+        LinearLayout fc = card();
+        fc.addView(code0);
+        add(fc);
+        add(btn("doğrula", true, v -> enValidateOtp(tcNo, profilId, code0.getText().toString().trim())));
+        add(btn("vazgeç", false, v -> enLoginScreen()));
+    }
+
+    void enValidateOtp(String tcNo, String profilId, String code0) {
+        loading();
+        try {
+            JSONObject b = new JSONObject().put("tcKimlikNo", tcNo).put("profilID", profilId).put("smsOTPCode", code0).put("otp_tckimlik", tcNo);
+            enApi("POST", "Account/SmsOnayKontrolMobil", b.toString(), false, (code, out) -> {
+                try {
+                    JSONObject o = new JSONObject(out);
+                    JSONObject d = o.optJSONObject("data");
+                    if (d == null) d = o;
+                    String tok = d.optString("token", "");
+                    if (tok.length() > 0) {
+                        sp.edit().putString("enT", tok).putString("enPid", d.optString("profilID", profilId)).apply();
+                        enHome();
+                        return;
+                    }
+                    String msg = d.optString("message", d.optString("mesaj", ""));
+                    clearList();
+                    empty(msg.length() > 0 ? msg : "doğrulama başarısız (kod " + code + "): " + (out.length() > 200 ? out.substring(0, 200) : out));
+                    add(btn("tekrar dene", false, v -> enOtpScreen(tcNo, profilId)));
+                } catch (Exception e) {
+                    clearList();
+                    empty("yanıt (kod " + code + "): " + (out.length() > 220 ? out.substring(0, 220) : out));
+                    add(btn("tekrar dene", false, v -> enOtpScreen(tcNo, profilId)));
+                }
+            });
+        } catch (Exception e) { empty("hata"); }
+    }
+
+    void enHome() {
+        clearList();
+        LinearLayout h = card();
+        h.addView(row("card", FG, "e-nabız", true));
+        add(h);
+        add(btn("tahlil sonuçlarım", false, v -> enList("HastaBilgileri/GetTahlilBilgileriV3", "test")));
+        add(btn("raporlarım", false, v -> enList("HastaBilgileri/GetRaporBilgileriV3", "rapor")));
+        add(btn("ilaçlarım", false, v -> enList("HastaBilgileri/GetIlacBilgileri", "ilac")));
+        add(btn("randevularım", false, v -> enList("Randevular/GetRandevularV2", "randevu")));
+        add(btn("aşı takvimim", false, v -> enList("AsiTakvimi/GetAsilar", "asi")));
+        add(btn("çıkış yap", false, v -> { sp.edit().remove("enT").remove("enPid").apply(); enLoginScreen(); }));
+    }
+
+    void enList(String path, String kind) {
+        loading();
+        enApi("GET", path, null, true, (code, out) -> {
+            clearList();
+            add(btn("← e-nabız", false, v -> enHome()));
+            if (!ok(code)) { empty("alınamadı (kod " + code + "): " + (out.length() > 200 ? out.substring(0, 200) : out)); return; }
+            try {
+                JSONObject o = new JSONObject(out);
+                JSONArray arr = o.optJSONArray("data");
+                if (arr == null) arr = o.optJSONArray("Data");
+                if (arr == null) { empty("liste alınamadı: " + (out.length() > 200 ? out.substring(0, 200) : out)); return; }
+                if (arr.length() == 0) { add(tvPad("kayıt bulunamadı")); return; }
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject it = arr.getJSONObject(i);
+                    String title = it.optString("ad", it.optString("adi", it.optString("tetkikAdi", it.optString("ilacAdi", it.optString("name", "kayıt")))));
+                    String sub = it.optString("tarih", it.optString("islemTarihi", it.optString("date", "")));
+                    LinearLayout c = card();
+                    c.addView(row("card", FG, title, true));
+                    if (sub.length() > 0) { TextView s1 = tv(sub, 13, 0xFFD8D8D8, false); s1.setPadding(dp(28), dp(4), 0, 0); c.addView(s1); }
+                    add(c);
+                }
+            } catch (Exception e) { empty("okunamadı: " + (out.length() > 200 ? out.substring(0, 200) : out)); }
+        });
+    }
+
     boolean tokenValid() {
         String t = sp.getString("t", "");
         try {
@@ -1038,6 +1194,7 @@ public class MainActivity extends Activity {
         {"e-devlet", "bilgilerim", "person", "x", "bilgilerim"},
         {"e-devlet", "belgelerim", "doc", "x", "belgelerim"},
         {"müzekart", "müzekart", "card", "m", ""},
+        {"e-nabız", "e-nabız", "person", "n2", ""},
     };
     boolean seeded;
     static final java.util.HashSet<String> OPEN = new java.util.HashSet<>();
@@ -1190,6 +1347,7 @@ public class MainActivity extends Activity {
         if (t[3].equals("l")) { edLogin(); return; }
         if (t[3].equals("x")) { pendNav = t[4]; scrape("https://www.turkiye.gov.tr/"); return; }
         if (t[3].equals("m")) { go("müzekart", this::mkScreen); return; }
+        if (t[3].equals("n2")) { go("e-nabız", this::enScreen); return; }
         if (t[3].equals("e")) { go("e-devlet ara", () -> edSearchScreen(null)); return; }
         switch (t[4]) {
             case "izin": go(t[1], this::izin); break;
