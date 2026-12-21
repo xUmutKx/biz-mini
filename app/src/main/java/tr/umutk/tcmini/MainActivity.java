@@ -426,7 +426,8 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject o = new JSONObject(out);
                     JSONObject d = o.optJSONObject("data");
-                    if (d == null) { mkErr(out, code, this::mkLoginScreen); return; }
+                    if (d == null) d = o.has("personId") || o.has("token") ? o : null;
+                    if (d == null) { mkErr("[" + MK_API + "User/CheckLogin] " + out, code, this::mkLoginScreen); return; }
                     Object mfaRaw = d.opt("mfaVerification");
                     boolean needMfa = mfaRaw != null && !(mfaRaw instanceof Boolean && !((Boolean) mfaRaw)) && !"false".equals(String.valueOf(mfaRaw));
                     String tok = d.optString("token", "");
